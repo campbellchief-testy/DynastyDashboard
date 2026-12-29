@@ -29,7 +29,7 @@ class CompactPayloadTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             self.assertEqual(lra.provider_name(), "openai")
             self.assertEqual(lra.provider_model("anthropic"), "claude-haiku-4-5")
-            self.assertEqual(lra.provider_model("openai"), "gpt-5-mini")
+            self.assertEqual(lra.provider_model("openai"), "gpt-5.4-mini")
         with patch.dict("os.environ", {"AI_PROVIDER": "openai", "OPENAI_MODEL": "gpt-custom"}, clear=True):
             self.assertEqual(lra.provider_name(), "openai")
             self.assertEqual(lra.provider_model("openai"), "gpt-custom")
@@ -38,12 +38,13 @@ class CompactPayloadTests(unittest.TestCase):
         client = MagicMock()
         client.responses.create.return_value = MagicMock(output_text='{"overview":"Good.","actions":[]}')
         payload = {"league": {"id": "L1"}, "roster": [{"id": "1"}]}
-        result = lra.analyse_league(client, "openai", "gpt-5-mini", payload)
+        result = lra.analyse_league(client, "openai", "gpt-5.4-mini", payload)
         self.assertEqual(result["overview"], "Good.")
         _, kwargs = client.responses.create.call_args
-        self.assertEqual(kwargs["model"], "gpt-5-mini")
+        self.assertEqual(kwargs["model"], "gpt-5.4-mini")
         self.assertEqual(kwargs["max_output_tokens"], 900)
-        self.assertEqual(kwargs["reasoning"], {"effort": "minimal"})
+        self.assertEqual(kwargs["reasoning"], {"effort": "none"})
+        self.assertFalse(kwargs["store"])
         self.assertEqual(kwargs["text"]["format"]["type"], "json_schema")
         self.assertTrue(kwargs["text"]["format"]["strict"])
         self.assertIn("instructions", kwargs)
@@ -56,7 +57,7 @@ class CompactPayloadTests(unittest.TestCase):
         )
         payload = {"league": {"id": "L1"}, "roster": [{"id": "1"}]}
         with self.assertRaisesRegex(ValueError, "status='incomplete'.*max_output_tokens"):
-            lra.analyse_league(client, "openai", "gpt-5-mini", payload)
+            lra.analyse_league(client, "openai", "gpt-5.4-mini", payload)
 
     def test_news_is_deduplicated_and_capped(self):
         p = player(news=True)
@@ -162,6 +163,22 @@ class LeagueRunTests(unittest.TestCase):
         self.assertEqual(second["leagues"][0]["summary"], "Analysis unavailable; showing current roster facts.")
         self.assertNotIn("L1", json.loads(lra.ANALYSIS_CACHE_PATH.read_text()))
         self.assertIn("the next run will retry", "\n".join(logs.output))
+
+    def test_missing_model_blocks_repeated_calls_and_redacts_provider_errors(self):
+        sleeper, news = inputs({**player(), "injury_status": "Out"})
+        sleeper["leagues"].append({**sleeper["leagues"][0], "league_id": "L2"})
+        class MissingModel(Exception):
+            status_code = 404
+            code = "model_not_found"
+        with patch.object(lra, "build_client", return_value=MagicMock()), \
+             patch.object(lra, "analyse_league", side_effect=MissingModel("sk-sensitive")) as analyse, \
+             self.assertLogs(lra.log, level="INFO") as logs:
+            result = lra.run(sleeper, news)
+        analyse.assert_called_once()
+        self.assertNotIn("sk-sensitive", str(logs.output))
+        for league in result["leagues"]:
+            self.assertEqual(league["analysis_error"], "Model unavailable")
+            self.assertEqual(league["players"][0]["reasoning"]["recommendation"], "Review manually.")
 
     def test_provider_or_model_switch_invalidates_identical_payload_cache(self):
         p = player()

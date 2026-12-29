@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 from .common import write_json_atomic
 from .league_reasoning_agent import build_client, provider_model, provider_name
+from .league_reasoning_model import openai_options
 from .paths import DATA_ROOT
 
 log = logging.getLogger(__name__)
@@ -156,8 +157,7 @@ def analyse_batch(client: Any, provider: str, model: str, payload: dict) -> dict
     if provider == "openai":
         response = client.responses.create(
             model=model, instructions=SYSTEM_PROMPT, input=compact,
-            max_output_tokens=MAX_OUTPUT_TOKENS, reasoning={"effort": "minimal"},
-            text={"format": OPENAI_RESPONSE_FORMAT, "verbosity": "low"},
+            max_output_tokens=MAX_OUTPUT_TOKENS, **openai_options(model, OPENAI_RESPONSE_FORMAT),
         )
         text = (response.output_text or "").strip()
         if not text:
@@ -243,7 +243,7 @@ def generate_markets(
                 analyses = analyser(stale)
                 analysis_model = "injected"
         except Exception as exc:
-            log.error("Predictions context batch failed; using zero adjustments: %s", exc)
+            log.error("Predictions context batch failed; using zero adjustments: %s", type(exc).__name__)
             analyses, analysis_model = {}, "error_fallback"
         for player in stale:
             player_id = str(player["player_id"])

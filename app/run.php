@@ -33,6 +33,7 @@ function analysis(bool $values=false): string
         throw new RuntimeException('Cannot save shortlist');
     }
     $command=$values ? ['-m','dynasty_dashboard.refresh_values'] : ['-m','dynasty_dashboard'];
+    $started=time();
     $proc=proc_open([config()['analysis'],...$command],[
         ['file','/dev/null','r'],['file',"$home/analysis.log",'a'],['redirect',1]],
         $pipes,dirname(__DIR__),['DYNASTY_HOME'=>$home,'PREDICTIONS_PHP_BINARY'=>PHP_BINARY,'SLEEPER_USERNAME'=>config()['username'],
@@ -40,7 +41,12 @@ function analysis(bool $values=false): string
     if (!is_resource($proc) || proc_close($proc)!==0) {
         throw new RuntimeException('See private analysis.log');
     }
-    return $values ? 'Trade values refreshed' : 'Analysis generated';
+    if ($values) return 'Trade values refreshed';
+    $health=readAgentData('health.json');
+    if (strtotime($health['last_run_at']??'')<$started) return 'Report saved. AI status unknown.';
+    $warning=$health['steps']['reasoning']['review_warning']??null;
+    if ($warning) throw new RuntimeException('Report saved. '.$warning);
+    return 'Analysis generated';
 }
 
 function weeklyPredictions(): string

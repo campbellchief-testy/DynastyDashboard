@@ -41,6 +41,35 @@ from .schemas import (
 from .signal_evidence import classify_change_status
 
 log = logging.getLogger(__name__)
+
+
+def failure_reason(exc: Exception) -> str:
+    """Return a fixed diagnostic. Provider exceptions may contain the submitted API key."""
+    code = getattr(exc, "code", None)
+    status = getattr(exc, "status_code", None)
+    if code == "insufficient_quota":
+        return "API quota exhausted"
+    if status == 401 or code == "invalid_api_key":
+        return "API authentication failed"
+    if status == 403:
+        return "API access denied"
+    if status == 404 or code == "model_not_found":
+        return "Model unavailable"
+    if status == 429:
+        return "API rate limit"
+    if code == "invalid_json_schema":
+        return "Invalid response schema"
+    if status == 400:
+        return "API rejected request"
+    if isinstance(exc, OverflowError):
+        return "AI output limit reached"
+    if isinstance(exc, (ValueError, IndexError)):
+        return "Invalid AI response"
+    if isinstance(exc, (ConnectionError, TimeoutError)) or type(exc).__name__ in {"APITimeoutError", "APIConnectionError"}:
+        return "API connection failed"
+    return "AI provider error"
+
+
 def _default(player: Mapping[str, Any]) -> ReasoningResult:
     return {
         "trend": "NO_ACTION",
@@ -74,6 +103,7 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
     player_store: dict[str, Any] = _load(PLAYER_STORE_PATH, {})
     cache: dict[str, Any] = _load(ANALYSIS_CACHE_PATH, {})
     client = None
+    blocked: str | None = None
     provider = provider_name()
     model = provider_model(provider)
     now = datetime.now(timezone.utc).isoformat()
@@ -114,6 +144,7 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
         fingerprint = _fingerprint({"provider": provider, "model": model, "payload": payload})
         cached: Any = cache.get(league_id)
         analysis: dict[str, Any]
+        failure = None
         persist_analysis = False
         if not players:
             analysis = {"overview": "No roster data available for this league.", "actions": []}
@@ -128,24 +159,31 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
             analysis_source = "quiet"
             log.info("Skipping AI call for league=%s: quiet league with no material signals", league.get("league_name"))
         else:
-            try:
-                client = client or build_client(provider)
-                log.info(
-                    "Calling AI provider=%s model=%s for league=%s",
-                    provider,
-                    model,
-                    league.get("league_name"),
-                )
-                log.info(
-                    "AI request JSON for league=%s:\n%s",
-                    league.get("league_name"),
-                    json.dumps(payload, indent=2, ensure_ascii=False),
-                )
-                analysis = analyse_league(client, provider, model, payload)
-                analysis_source = "model"
-                persist_analysis = True
-            except Exception as exc:
-                log.error("League analysis failed for %s: %s", league.get("league_name"), exc)
+            failure = blocked
+            if not blocked:
+                try:
+                    client = client or build_client(provider)
+                    log.info(
+                        "Calling AI provider=%s model=%s for league=%s",
+                        provider,
+                        model,
+                        league.get("league_name"),
+                    )
+                    log.info(
+                        "AI request JSON for league=%s:\n%s",
+                        league.get("league_name"),
+                        json.dumps(payload, indent=2, ensure_ascii=False),
+                    )
+                    analysis = analyse_league(client, provider, model, payload)
+                    analysis_source = "model"
+                    persist_analysis = True
+                except Exception as exc:
+                    failure = failure_reason(exc)
+                    log.error("League analysis failed for %s: %s (%s)", league.get("league_name"), failure, type(exc).__name__)
+                    if failure in {"Model unavailable", "API authentication failed", "API access denied", "API quota exhausted"}:
+                        blocked = failure
+                        log.warning("Skipping further %s requests this run: %s", provider, failure)
+            if failure:
                 analysis = (
                     cached.get("analysis")
                     if cached
@@ -170,6 +208,9 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
             pid = str(player.get("player_id"))
             item: AnalysedPlayer = {**player}
             item["reasoning"] = _with_action(player, actions[pid]) if pid in actions else _default(player)
+            if failure and pid not in actions:
+                item["reasoning"]["summary"] = "No current AI review."
+                item["reasoning"]["recommendation"] = "Review manually."
             item["generated_at"] = cache.get(league_id, {}).get("generated_at") if pid in actions else None
             item["change_status"] = classify_change_status(
                 None,
@@ -201,6 +242,8 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
             "league_name": league["league_name"],
             "season": league["season"],
             "summary": analysis["overview"],
+            "analysis_source": analysis_source,
+            "analysis_error": failure,
             "players": analysed,
             "trending_up": buckets["UP"],
             "trending_down": buckets["DOWN"],

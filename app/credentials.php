@@ -33,5 +33,8 @@ function agentEnvironment(bool $needsModel): array
     $env=getenv();
     unset($env['OPENAPI_KEY'],$env['OPENAI_API_KEY']);
     if ($needsModel && ($key=chatKey())!=='') $env['OPENAI_API_KEY']=$key;
+    if ($needsModel && function_exists('config') && !empty(config()['agent_model'])) {
+        $env['OPENAI_MODEL']=config()['agent_model'];
+    }
     return $env;
 }

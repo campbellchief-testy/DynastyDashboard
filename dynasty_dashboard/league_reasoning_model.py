@@ -11,7 +11,7 @@ from .paths import DATA_ROOT
 
 
 PROVIDER_DEFAULT = "openai"
-MODEL_DEFAULTS = {"anthropic": "claude-haiku-4-5", "openai": "gpt-5-mini"}
+MODEL_DEFAULTS = {"anthropic": "claude-haiku-4-5", "openai": "gpt-5.4-mini"}
 PLAYER_STORE_PATH = DATA_ROOT / "player_store.json"
 SNAPSHOT_DIR = DATA_ROOT / "league_snapshots"
 ANALYSIS_CACHE_PATH = DATA_ROOT / "league_analysis_cache.json"
@@ -258,6 +258,15 @@ def build_client(provider: str):
     return anthropic.Anthropic(api_key=key)
 
 
+def openai_options(model: str, schema: dict) -> dict[str, Any]:
+    """Use the model default for custom models that may not accept reasoning options."""
+    options: dict[str, Any] = {"store": False, "text": {"format": schema}}
+    if model.startswith("gpt-5.4-mini"):
+        options.update(reasoning={"effort": "none"})
+        options["text"]["verbosity"] = "low"
+    return options
+
+
 def analyse_league(client, provider: str, model: str, payload: dict) -> dict:
     compact = json.dumps(payload, separators=(",", ":"))
     if provider == "openai":
@@ -266,9 +275,12 @@ def analyse_league(client, provider: str, model: str, payload: dict) -> dict:
             instructions=SYSTEM_PROMPT,
             input=compact,
             max_output_tokens=MAX_OUTPUT_TOKENS,
-            reasoning={"effort": "minimal"},
-            text={"format": OPENAI_RESPONSE_FORMAT, "verbosity": "low"},
+            **openai_options(model, OPENAI_RESPONSE_FORMAT),
         )
+        if getattr(response, "status", None) == "incomplete" and getattr(
+            getattr(response, "incomplete_details", None), "reason", None
+        ) == "max_output_tokens":
+            raise OverflowError("AI output limit reached")
         text = (response.output_text or "").strip()
         if not text:
             status = getattr(response, "status", None)

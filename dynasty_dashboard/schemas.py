@@ -10,7 +10,7 @@ has no runtime effect and these classes are never instantiated — every
 existing dict literal already satisfies its corresponding TypedDict as-is.
 """
 
-from typing import Optional, TypedDict
+from typing import NotRequired, Optional, TypedDict
 
 
 # ── Contract (contract_agent.py) ─────────────────────────────────────────
@@ -227,6 +227,8 @@ class LeagueStats(TypedDict):
 
 
 class LeagueResult(TypedDict):
+    analysis_source: NotRequired[str]
+    analysis_error: NotRequired[Optional[str]]
     league_id: str
     league_name: str
     season: str
@@ -281,6 +283,7 @@ class StepStatus(_StepStatusRequired, total=False):
     health_agent.py. "sources" is only present for the news step — see
     NewsOutput's source_status for the per-source detail it carries."""
     sources: dict[str, SourceStatus]
+    review_warning: Optional[str]
 
 
 class HealthRecord(TypedDict):

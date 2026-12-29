@@ -84,6 +84,14 @@ class PredictionsMarketAgentTests(unittest.TestCase):
         self.assertEqual(first["markets"][0]["heuristic_projection"], first["markets"][0]["final_projection"])
         self.assertEqual(len(second["markets"]), 2)
 
+    def test_openai_mini_options(self):
+        client = MagicMock()
+        client.responses.create.return_value.output_text = json.dumps({"players": [analysis("a", 1, 60)]})
+        pma.analyse_batch(client, "openai", "gpt-5.4-mini", pma.build_payload(self.roster["players"], "2026", 3))
+        options = client.responses.create.call_args.kwargs
+        self.assertEqual(options["reasoning"], {"effort": "none"})
+        self.assertFalse(options["store"])
+
     def test_anthropic_contract_is_one_multi_player_request(self):
         response = MagicMock()
         response.content = [MagicMock(text=json.dumps({"players": [analysis("a", 1, 60), analysis("b", 0, 40)]}))]

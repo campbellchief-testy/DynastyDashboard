@@ -335,6 +335,9 @@ def render_league_section(league: LeagueResult, is_first: bool = False) -> str:
     season = league["season"]
     summary = league.get("summary", "")
     stats = league.get("stats", {})
+    if league.get("analysis_source") == "stale_cache_after_error":
+        summary = "AI refresh failed. Showing the previous review. " + summary
+    bucket_name = "Unreviewed" if league.get("analysis_error") else "No Action"
     slug = league_slug(league)
 
     trending_up = league.get("trending_up", [])
@@ -360,7 +363,7 @@ def render_league_section(league: LeagueResult, is_first: bool = False) -> str:
         <div class="stat-pill up">▲ {esc(stats.get('trending_up', 0))} Up</div>
         <div class="stat-pill down">▼ {esc(stats.get('trending_down', 0))} Down</div>
         <div class="stat-pill watch">◆ {esc(stats.get('watch', 0))} Watch</div>
-        <div class="stat-pill no-action">○ {esc(stats.get('no_action', 0))} No Action</div>
+        <div class="stat-pill no-action">○ {esc(stats.get('no_action', 0))} {bucket_name}</div>
         <div class="stat-pill injury">🩹 {esc(stats.get('injured', 0))} Injured</div>
       </div>
     </summary>
@@ -383,7 +386,7 @@ def render_league_section(league: LeagueResult, is_first: bool = False) -> str:
           {watch_cards if watch_cards else '<p class="no-data">No players on watch</p>'}
         </div>
         <div class="trend-col col-no-action">
-          <h3 class="col-header no-action">○ No Action</h3>
+          <h3 class="col-header no-action">○ {bucket_name}</h3>
           {no_action_cards if no_action_cards else '<p class="no-data">No players in this bucket</p>'}
         </div>
       </div>

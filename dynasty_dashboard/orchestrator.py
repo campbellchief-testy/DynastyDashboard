@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import logging
 import os
@@ -213,8 +214,15 @@ def run_pipeline(dry_run: bool = False, debug: bool = False) -> PipelineResult:
             for l in reasoning_data.get("leagues", [])
         )
         log.info(f"Reasoning: {total_analysed} players analysed across {len(reasoning_data['leagues'])} league(s)")
-        steps["reasoning"] = {"ok": True, "error": None}
-        stages.append({"name": "reasoning", "success": True, "degraded": False, "message": None})
+        leagues = reasoning_data.get("leagues", [])
+        failures = Counter(l["analysis_error"] for l in leagues if l.get("analysis_error"))
+        warning = None
+        if failures:
+            warning = f"AI unavailable for {sum(failures.values())}/{len(leagues)} leagues. " + ", ".join(
+                f"{reason} ({count})" for reason, count in failures.items()
+            )
+        steps["reasoning"] = {"ok": not failures, "error": warning, "review_warning": warning}
+        stages.append({"name": "reasoning", "success": True, "degraded": bool(failures), "message": warning})
         if debug:
             save_pipeline_data(sleeper_data, news_data, reasoning_data)
     except Exception as e:

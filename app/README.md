@@ -125,6 +125,10 @@ The private key file takes precedence over OPENAI_API_KEY and the legacy OPENAPI
 
 Chat sends the selected roster, picks, value suggestions, matched news headlines, question and up to four recent exchanges to the [Responses API](https://developers.openai.com/api/docs/guides/text). Requests use store=false. History lives in the PHP session per league. Clear chat removes that league's history. Allow at least 60 seconds for PHP-FPM requests.
 
+Roster analysis and predictions default to `gpt-5.4-mini`. Set `agent_model` in private config.json to override the OpenAI model for both PHP-run jobs. The separate `chat_model` controls chat and individual player reviews. Deployment migrates the former `gpt-5-mini` setting. Check any standalone OPENAI_MODEL or AI_MODEL overrides if a previous model still appears in the private analysis log.
+
+If Admin reports “Model unavailable”, check the project’s [available models](https://developers.openai.com/api/reference/resources/models/methods/list). The pipeline stops making further requests for that run after persistent model, quota or authentication errors. Existing cached reviews stay available with a warning if a refresh fails.
+
 ## Python agents on an existing VPS
 
 Install Python 3.11 or newer with venv, ensurepip, SQLite and SSL on the host. On Debian or Ubuntu use the matching venv package, such as python3.11-venv. If needed, export DASHBOARD_PYTHON with the absolute interpreter path before deployment. The deployer leaves OS packages alone.

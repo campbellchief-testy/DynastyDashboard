@@ -169,6 +169,9 @@ function deploySite(array $flags): void
     if (in_array('--set-openai-key',$flags,true)) promptOpenAiKey($home);
     $settings=json_decode(file_get_contents("$home/config.json"),false,32,JSON_THROW_ON_ERROR);
     $originalSettings=json_encode($settings,JSON_THROW_ON_ERROR);
+    // Migrate the previous default only. Keep explicitly selected alternatives.
+    if (($settings->chat_model??null)==='gpt-5-mini') $settings->chat_model='gpt-5.4-mini';
+    if (($settings->agent_model??null)==='gpt-5-mini') $settings->agent_model='gpt-5.4-mini';
     if (in_array('--enable-chat',$flags,true)) {
         if (chatKey()==='') throw new RuntimeException('Set the private key with --set-openai-key before enabling chat.');
         $settings->chat=true;

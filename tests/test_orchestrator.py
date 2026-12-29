@@ -103,6 +103,22 @@ class NewsDegradedTests(unittest.TestCase):
 
 
 class ReasoningFailureTests(unittest.TestCase):
+    def test_partial_ai_failure_is_visible_in_health(self):
+        reviews = make_reasoning_data()
+        reviews["leagues"] = [{"analysis_error": "Model unavailable"}, {"analysis_error": None}]
+        with patch.object(orchestrator.sleeper_agent, "run", return_value=make_sleeper_data()), \
+             patch.object(orchestrator.contract_agent, "run", return_value={}), \
+             patch.object(orchestrator.news_agent, "run", return_value=make_news_data()), \
+             patch.object(orchestrator.league_reasoning_agent, "run", return_value=reviews), \
+             patch.object(orchestrator.dashboard_agent, "run", return_value=True), \
+             patch.object(orchestrator.health_agent, "record_run") as record:
+            result = orchestrator.run_pipeline(dry_run=True)
+        self.assertTrue(result["success"])
+        status = record.call_args.args[0]["reasoning"]
+        self.assertFalse(status["ok"])
+        self.assertIn("1/2 leagues. Model unavailable", status["review_warning"])
+
+
     def test_reasoning_failure_is_fatal_and_dashboard_never_runs(self):
         with patch.object(orchestrator.sleeper_agent, "run", return_value=make_sleeper_data()), \
              patch.object(orchestrator.contract_agent, "run", return_value={}), \

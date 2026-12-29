@@ -35,7 +35,7 @@ class DeploymentTest(unittest.TestCase):
                 return result.stdout
 
             admin = php("-r", 'echo password_hash("test", PASSWORD_DEFAULT);')
-            cfg = json.dumps({"username": "fixture", "admin": admin, "sources": {}})
+            cfg = json.dumps({"username": "fixture", "admin": admin, "sources": {}, "chat_model": "gpt-5-mini", "agent_model": "gpt-custom"})
             (private / "config.json").write_text(cfg)
             php("scripts/deploy.php", "--skip-python", ok=False)
             self.assertTrue((public / "index.html").exists())
@@ -45,6 +45,8 @@ class DeploymentTest(unittest.TestCase):
             self.assertNotIn(secret, php("scripts/deploy.php", "--skip-python", "--adopt", "--enable-chat"))
             cfg = (private / "config.json").read_text()
             self.assertTrue(json.loads(cfg)["chat"])
+            self.assertEqual(json.loads(cfg)["chat_model"], "gpt-5.4-mini")
+            self.assertEqual(json.loads(cfg)["agent_model"], "gpt-custom")
             self.assertNotIn(secret, cfg)
             for file in public.rglob("*"):
                 if file.is_file():

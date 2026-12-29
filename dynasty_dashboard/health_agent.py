@@ -111,7 +111,8 @@ def record_run(steps: dict[str, StepStatus], pipeline_success: bool) -> HealthRe
         "last_success_at": now_iso if pipeline_success else previous.get("last_success_at"),
         "steps": steps,
         "stale_caches": stale_caches,
-        "overall_ok": pipeline_success and not any(c["stale"] for c in stale_caches),
+        "overall_ok": pipeline_success and not ("reasoning" in steps and steps["reasoning"].get("review_warning"))
+        and not any(c["stale"] for c in stale_caches),
     }
 
     try:
