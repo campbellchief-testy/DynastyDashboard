@@ -51,6 +51,63 @@ function checkFileSyntax(string $file): void
     if (!$process || proc_close($process)!==0) throw new RuntimeException("PHP lint failed for $file");
 }
 
+// Plesk can run the FPM pool and own httpdocs under different accounts.
+// Never use the public directory's owner to choose who receives private data.
+function subscriptionUid(string $user): int
+{
+    if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_.-]*$/D',$user)) {
+        throw new RuntimeException('Set DASHBOARD_FPM_USER to the verified PHP-FPM pool username.');
+    }
+    $process=proc_open(['/usr/bin/id','-u',$user],[1=>['pipe','w']],$pipes);
+    if (!$process) throw new RuntimeException('Cannot resolve the PHP-FPM account.');
+    $uid=trim(stream_get_contents($pipes[1]));
+    fclose($pipes[1]);
+    if (proc_close($process)!==0 || !ctype_digit($uid) || (int)$uid===0) {
+        throw new RuntimeException('A valid non-root PHP-FPM account is required.');
+    }
+    return (int)$uid;
+}
+
+function runAsSubscriptionUser(string $root, bool $adopt): void
+{
+    if (PHP_OS_FAMILY!=='Linux' || dirname($root)!=='/var/www/vhosts') return;
+    $procUid=function_exists('posix_geteuid') ? posix_geteuid() : fileowner('/proc/self');
+    if ($procUid===false) throw new RuntimeException('Cannot determine deployment UID.');
+    $user=getenv('DASHBOARD_FPM_USER') ?: '';
+    if ($procUid!==0 && $user==='') return;
+    $uid=subscriptionUid($user);
+    if ($procUid===$uid) return;
+    if ($procUid!==0) throw new RuntimeException("Run deployment as $user.");
+    $runuser='/usr/sbin/runuser';
+    if (!is_executable($runuser)) throw new RuntimeException("Run deployment as $user.");
+    $home="$root/private/dynasty-dashboard";
+    if (is_link("$root/private") || is_link($home)) throw new RuntimeException('Refusing symlinked private directories.');
+    if (!is_dir($home)) {
+        ensureDir("$root/private",0755);
+        ensureDir($home);
+    }
+    // Only the app's own private data and managed launcher directory can
+    // need ownership repair. Never recursively change the entire vhost.
+    $owner=fileowner($home);
+    if ($owner!==$uid) {
+        if ($owner!==0 && $owner!==fileowner("$root/httpdocs")) {
+            throw new RuntimeException('Unexpected dashboard owner. Verify ownership before migrating.');
+        }
+        $repair=proc_open(['/usr/bin/chown','-hR','--from='.$owner,(string)$uid,'--',$home],[],$pipes);
+        if (!$repair || proc_close($repair)!==0) throw new RuntimeException('Private ownership repair failed.');
+    }
+    $target="$root/httpdocs/dashboard";
+    if (is_dir($target) && is_file("$target/.dynasty-release") && fileowner($target)!==$uid && !lchown($target,$uid)) {
+        throw new RuntimeException('Cannot transfer managed dashboard folder.');
+    }
+    $cmd=[$runuser,'-u',$user,'--',PHP_BINARY,__FILE__];
+    if ($adopt) $cmd[]='--adopt';
+    echo "Deploying as $user using ".PHP_BINARY."\n";
+    $child=proc_open($cmd,[STDIN,STDOUT,STDERR],$pipes,dirname(__DIR__),['PATH'=>'/usr/bin:/bin','DASHBOARD_FPM_USER'=>$user]);
+    if (!$child) throw new RuntimeException('Could not switch to the subscription user.');
+    exit(proc_close($child)===0 ? 0 : 1);
+}
+
 function deploySite(bool $adopt): void
 {
     if (PHP_VERSION_ID<80200) throw new RuntimeException('Use PHP 8.2 or newer');
@@ -65,6 +122,7 @@ function deploySite(bool $adopt): void
     if (basename($source)!=='dashboard' || !is_dir($web) || is_link($web) || is_link($target)) {
         throw new RuntimeException('Expected sibling dashboard and httpdocs directories. Symlinked destinations are refused.');
     }
+    runAsSubscriptionUser($root,$adopt);
     ensureDir("$root/private");
     ensureDir($home);
     if (!chmod($home,0700)) throw new RuntimeException('Cannot secure private directory');

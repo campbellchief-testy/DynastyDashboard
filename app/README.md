@@ -1,6 +1,14 @@
 # Deploy Dynasty Dashboard on lukesplace.net
 
-Run these commands as the Plesk subscription user that also runs PHP-FPM. Use PHP 8.2+ with PDO SQLite, curl and SimpleXML in both CLI and FPM. If the system PHP differs, use the matching Plesk binary, for example `/opt/plesk/php/8.3/bin/php`. PHP needs access to the checkout and private folder under the vhost. Serve the site over HTTPS with index.php as a directory index.
+Run these commands as the Plesk subscription user that also runs PHP-FPM. Use PHP 8.2+ with PDO SQLite, curl and SimpleXML in both CLI and FPM. If the system PHP differs, use the matching Plesk binary, for example `/opt/plesk/php/8.4/bin/php`. PHP needs access to the checkout and private folder under the vhost. Serve the site over HTTPS with index.php as a directory index.
+
+On Linux under `/var/www/vhosts`, root deployments require the verified PHP-FPM pool account. Check the pool with `ps -eo user:40,args | grep '[p]hp-fpm: pool lukesplace.net'`. The file owner of `httpdocs` can be a different user. For the account observed on lukesplace.net, run the following in your root shell before deploying. Recheck the name after any hosting changes.
+
+```bash
+export DASHBOARD_FPM_USER=lukesplace.net_yfmsvqyc02g
+```
+
+The deployer can transfer the app's private directory from root or the previous httpdocs owner and then uses `runuser` to build the release as the specified account. Run cron and imports as the same user. The account needs access to the checkout, PHP binary and private parent directory, plus permission to publish into httpdocs. Keep the dashboard data directory at 0700.
 
 ## First deployment
 
