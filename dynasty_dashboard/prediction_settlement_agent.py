@@ -52,7 +52,8 @@ def pick_result(selection: str, line: float, actual: float | None) -> str:
 def settle(database_path: Path, score_path: Path) -> dict[str, int]:
     season, week, scores = load_actual_scores(score_path)
     counts = {"cards_completed": 0, "cards_pending": 0, "picks_settled": 0, "picks_voided": 0}
-    connection = sqlite3.connect(database_path)
+    connection = sqlite3.connect(database_path.resolve().as_uri() + "?mode=rw", uri=True)
+    connection.execute("PRAGMA foreign_keys=ON")
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("BEGIN IMMEDIATE")
@@ -105,7 +106,12 @@ def main() -> int:
     parser.add_argument("--database", type=Path, default=None, help="Predictions SQLite path")
     args = parser.parse_args()
     data_dir = Path(os.environ.get("DASHBOARD_DATA_DIR", PROJECT_ROOT))
-    database = args.database or Path(os.environ.get("PREDICTIONS_DB_PATH", data_dir / "predictions.sqlite"))
+    home = os.getenv("DYNASTY_HOME")
+    vps = PROJECT_ROOT.parent / "private" / "dynasty-dashboard"
+    if not home and PROJECT_ROOT.name == "dashboard" and (vps / "config.json").is_file():
+        home = str(vps)
+    default = Path(home) / "dashboard.sqlite" if home else data_dir / "predictions.sqlite"
+    database = args.database or Path(os.getenv("PREDICTIONS_DB_PATH") or default)
     try:
         counts = settle(database, args.score_file)
     except (OSError, ValueError, json.JSONDecodeError, sqlite3.Error) as exc:

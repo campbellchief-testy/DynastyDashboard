@@ -1,6 +1,6 @@
 # Dynasty Dashboard
 
-For the private PHP dashboard, SQLite sync, approved news providers, roster chat and admin jobs, see the [VPS setup guide](app/README.md). The instructions below describe the existing Python pipeline.
+For the PHP dashboard, Predictions and shared SQLite database, see the [Plesk deployment guide](app/README.md). From the dashboard checkout, run `php scripts/deploy.php` after pulling updates. The instructions below describe the original Python pipeline and standalone deployments.
 
 [![Tests](https://github.com/lukecampbell-cf/DynastyDashboard/actions/workflows/tests.yml/badge.svg)](https://github.com/lukecampbell-cf/DynastyDashboard/actions/workflows/tests.yml)
 

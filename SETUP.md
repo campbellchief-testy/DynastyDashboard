@@ -1,5 +1,7 @@
 # Dynasty Dashboard — Setup Guide
 
+For the combined PHP site on lukesplace.net, use the [Plesk deployment guide](app/README.md). The steps below cover the legacy static site and standalone Predictions.
+
 ## Prerequisites
 - Python 3.11+
 - Nginx serving your-domain.com with web root at /var/www/sites/your-domain.com/httpdocs/

@@ -4,7 +4,7 @@ import concurrent.futures
 import logging
 import json
 import os
-import sqlite3
+import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Callable, Optional
@@ -95,23 +95,14 @@ def run(roster_players: Optional[list[ResolvedPlayer]] = None) -> NewsOutput:
     home = os.getenv("DYNASTY_HOME")
     if home:
         # Explicit local mode never falls back to the legacy scrapers.
-        path = Path(home) / "dashboard.sqlite"
-        connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-        try:
-            row = connection.execute("SELECT payload FROM snapshots WHERE kind='news'").fetchone()
-        finally:
-            connection.close()
-        if not row:
-            raise RuntimeError("Run php app/run.php news first")
-        snapshot = json.loads(row[0])
-        sources = json.loads((Path(home) / "config.json").read_text())["sources"]
-        source_status = {k: v for k, v in snapshot["status"].items() if k in sources}
-        cutoff = datetime.now(timezone.utc).timestamp() - 7 * 86400
-        all_items = [
-            item for item in snapshot["items"]
-            if item["source"] in sources
-            and datetime.fromisoformat(item["published_at"]).timestamp() >= cutoff
-        ]
+        reader = Path(__file__).resolve().parent.parent / "app" / "roster_news.php"
+        result_json = subprocess.run(
+            [os.getenv("PREDICTIONS_PHP_BINARY") or "php", str(reader)],
+            capture_output=True, text=True, check=True, timeout=30,
+        )
+        snapshot = json.loads(result_json.stdout)
+        source_status = snapshot["status"]
+        all_items = snapshot["items"]
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(SOURCES)) as executor:
             futures = [executor.submit(scraper) for _, scraper in SOURCES]

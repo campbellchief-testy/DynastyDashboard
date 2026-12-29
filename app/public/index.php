@@ -10,14 +10,12 @@ header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 // Cover every HTML response, including the optional generated report and admin logs.
 ob_start('redactKey');
-session_name('dynasty');
-session_start(['cookie_httponly'=>true,'cookie_secure'=>PHP_SAPI!=='cli-server',
-    'cookie_samesite'=>'Strict','use_strict_mode'=>true]);
+require dirname(__DIR__).'/session.php';
+dashboardSession();
 function h(mixed $v): string { return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); }
 function token(): string { return '<input type="hidden" name="csrf" value="'.h($_SESSION['csrf']).'">'; }
 function home(string $where='./'): never { header('Location: '.$where,true,303); exit; }
 $cfg=config();
-if (isset($_SESSION['active']) && time()-($_SESSION['active']??0)>3600) $_SESSION=[];
 $_SESSION['csrf']??=bin2hex(random_bytes(32));
 $role=$_SESSION['role']??'';
 $error='';
@@ -70,18 +68,23 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
             query('INSERT INTO failures VALUES(?,?)',[$ip,time()]);
             $error='Password incorrect.';
         }
+    } elseif ($role==='admin' && isset($_POST['source'],$cfg['sources'][$_POST['source']])) {
+        $paused=snapshot('paused_sources');
+        $paused[$_POST['source']]=($_POST['pause']??'')==='1';
+        saveSnapshot('paused_sources',$paused);
+        home('?admin');
     } elseif ($role==='admin' && isset(tasks()[$_POST['task']??''])) {
         query("INSERT OR IGNORE INTO jobs(task,state,created) VALUES(?,'queued',?)",[$_POST['task'],time()]);
         home('?admin');
     } else { http_response_code(403); exit; }
 }
-if ($role) $_SESSION['active']=time();
 ?>
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dynasty Dashboard</title><link rel="stylesheet" href="style.css">
 <body><header><nav><a class="brand" href="./"><b>DD</b> Dynasty Dashboard</a>
 <?php if ($role): ?><a href="./">Teams</a>
+<?php if (defined('DASHBOARD_MOUNT')): ?><a href="trade_calculator.php">Trade calculator</a><a href="predictions/">Predictions</a><?php endif ?>
 <?php if (is_file($report)): ?><a href="?report">Analysis</a><?php endif ?>
 <?php if ($role==='admin'): ?><a href="?admin">Admin</a><?php endif ?>
 <form method="post"><?=token()?><button class="quiet" name="logout">Sign out</button></form><?php endif ?></nav></header>
@@ -95,10 +98,20 @@ if ($role) $_SESSION['active']=time();
 <p>Jobs run on the next worker tick. Reload to check progress. Times in UTC.</p>
 <form class="actions" method="post"><?=token()?><?php foreach (tasks() as $task=>$title): ?>
 <button name="task" value="<?=h($task)?>"><?=h($title)?></button><?php endforeach ?></form>
+<?php if (!empty($cfg['predictions'])): ?>
+<h2>Prediction window</h2>
+<p><?=h($cfg['predictions']['season']??'')?> · Week <?=h($cfg['predictions']['week']??'')?> · Lock <?=h($cfg['predictions']['lock_at']??'unset')?> · <?=count(predictionNews())?> players with eligible reports across the NFL</p>
+<?php endif ?>
 <h2>News sources</h2>
-<?php $status=snapshot('news')['status']??[]; if (!$cfg['sources']): ?>No sources approved.<?php endif ?>
+<p>Pause a feed to stop collecting and using its stories. Permissions are managed in private configuration.</p>
+<?php $paused=snapshot('paused_sources'); $status=snapshot('news')['status']??[]; if (!$cfg['sources']): ?>No sources approved.<?php endif ?>
 <?php foreach ($cfg['sources'] as $label=>$source): $s=$status[$label]??[]; ?>
-<div class="row"><strong><?=h($label)?></strong><?=h($s['error']??(isset($s['items'])?'Ready':'Waiting'))?> · <?=h($s['items']??0)?> entries</div>
+<div class="row"><strong><?=h($label)?></strong><?=h($s['error']??(isset($s['items'])?'Ready':'Waiting'))?> · <?=h($s['items']??0)?> entries
+<span><?=h(implode(' · ',array_filter(['Display','Roster AI','Chat','Predictions'],fn($use)=>sourceAllows($source,$use))))?></span>
+<?php if (($source['enabled']??true)===true): ?>
+<form method="post"><?=token()?><input type="hidden" name="source" value="<?=h($label)?>">
+<button name="pause" value="<?=empty($paused[$label])?'1':'0'?>"><?=empty($paused[$label])?'Pause':'Resume'?></button></form>
+<?php else: ?>Disabled<?php endif ?></div>
 <?php endforeach ?>
 <h2>Job history</h2>
 <?php foreach (query('SELECT * FROM jobs ORDER BY id DESC LIMIT 30') as $job): ?>
@@ -110,7 +123,7 @@ $data=snapshot('teams');
 $teams=$data['teams']??[];
 $id=(string)($_GET['team']??array_key_first($teams));
 $team=$teams[$id]??null;
-$news=snapshot('news');
+$news=['items'=>newsForUse('Display')];
 $times=query('SELECT kind,updated FROM snapshots')->fetchAll(PDO::FETCH_KEY_PAIR);
 ?>
 <?php if (!$team): ?><h1>Team dashboard</h1><p>No team loaded. Run a team refresh or select Teams.</p>
@@ -130,8 +143,8 @@ usort($players,fn($a,$b)=>[$b['starter'],$a['pos'],$a['name']] <=> [$a['starter'
 $names=array_column($players,'name');
 $stories=$other=$mentions=[];
 foreach ($news['items']??[] as $item) {
-    if (strtotime($item['published_at'])<time()-604800 || !isset($cfg['sources'][$item['source']])) continue;
-    if (in_array($item['player_name'],$names,true)) {
+
+    if (isset($item['player_id']) ? in_array($item['player_id'],$team['players']) : in_array($item['player_name'],$names,true)) {
         $stories[$item['url']]=$item;
         $mentions[$item['player_name']]??=$item;
     } else $other[$item['url']]=$item;
@@ -160,9 +173,9 @@ foreach ($news['items']??[] as $item) {
 <?php if (($p['value']['value']??0)>0): ?><span><?=h($p['value']['tier'])?> · <?=h($p['value']['value'])?><?=$p['value']['source']==='rosteraudit'?'':' est.'?></span><?php endif ?>
 <?php if ($story): ?><a href="<?=h($story['url'])?>">News ↗</a><?php endif ?></div>
 <?php endforeach ?></section>
-<aside class="panel"><?php foreach (['Team news'=>$stories,'Around the NFL'=>array_diff_key($other,$stories)] as $heading=>$feed): ?>
+<aside class="panel"><small>Last 7 days · ranked by relevance and age</small><?php foreach (['Team news'=>$stories,'Around the NFL'=>array_diff_key($other,$stories)] as $heading=>$feed): ?>
 <h2><?=$heading?></h2><?php if (!$feed): ?><p>No matching stories in the last seven days.</p><?php endif ?>
 <?php foreach (array_slice($feed,0,10) as $item): ?>
-<a class="story" href="<?=h($item['url'])?>"><small><?=h($item['source'])?> · <?=gmdate('M j',strtotime($item['published_at']))?></small><?=h($item['headline'])?> ↗</a>
+<a class="story" href="<?=h($item['url'])?>"><small><?=h($item['source'])?> · <?=h(storyAge($item))?></small><?=h($item['headline'])?> ↗</a>
 <?php endforeach; endforeach ?></aside></div>
 <?php endif; endif ?></main></body></html>

@@ -30,7 +30,7 @@ function trade_calculator_escape(?string $value): string
       <div class="brand-title">Trade <span>Calculator</span></div>
       <div class="brand-sub">Dynasty HQ<?php echo $view['fetchedAt'] ? ' · values as of ' . trade_calculator_escape(substr($view['fetchedAt'], 0, 10)) : ''; ?></div>
     </div>
-    <div class="header-meta"><a class="back-link" href="index.html">&larr; Back to dashboard</a></div>
+    <div class="header-meta"><a class="back-link" href="./">&larr; Back to dashboard</a></div>
   </div>
 </header>
 <main class="main">

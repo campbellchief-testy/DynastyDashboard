@@ -46,13 +46,18 @@ function mcpNews(array $source): array
     }
 }
 
-function rssNews(string $url): array
+function rssNews(string $url,array $previous=[],?array &$validators=null): ?array
 {
-    $xml = simplexml_load_string(download($url),SimpleXMLElement::class,LIBXML_NONET|LIBXML_NOCDATA);
+    $headers=[];
+    if (isset($previous['etag'])) $headers[]='If-None-Match: '.$previous['etag'];
+    if (isset($previous['last-modified'])) $headers[]='If-Modified-Since: '.$previous['last-modified'];
+    $body=download($url,8000000,$headers,$validators);
+    if ($body==='' && $headers) return null;
+    $xml = simplexml_load_string($body,SimpleXMLElement::class,LIBXML_NONET|LIBXML_NOCDATA);
     if (!$xml || !isset($xml->channel)) throw new RuntimeException('Expected RSS 2.0');
     $items=[];
     foreach ($xml->channel->item as $item) {
-        $items[]=['headline'=>(string)$item->title,'url'=>(string)$item->link,'published_at'=>(string)$item->pubDate,
+        $items[]=['headline'=>(string)$item->title,'url'=>trim((string)$item->link),'published_at'=>(string)$item->pubDate,
             'body'=>strip_tags((string)$item->description)];
     }
     return $items;
@@ -63,33 +68,76 @@ function nameKey(string $text): string
     return trim(preg_replace('/[^a-z0-9]+/', ' ', str_replace(["'",'’','.'],'',strtolower($text))));
 }
 
+function articleTime(string $url,string $published,int $now): int|false
+{
+    $date=strtotime(trim($published));
+    // ESPN sometimes labels a UTC wall clock EST/EDT. Correct only impossible future times.
+    if ($date>$now+300 && parse_url($url,PHP_URL_HOST)==='www.espn.com' &&
+        preg_match('/ E[SD]T$/',trim($published))) {
+        $utc=strtotime(preg_replace('/ E[SD]T$/',' UTC',trim($published)));
+        if ($utc && $utc<=$now) return $utc;
+    }
+    return $date;
+}
+
+function eventType(string $headline): string
+{
+    return match (true) {
+        (bool)preg_match('/\b(rumou?rs?|could|may|might|mock|speculation|odds|betting|predictions?|rankings?)\b|\?/i',$headline)=>'speculation',
+        (bool)preg_match('/\b(injur\w*|out|ruled|questionable|doubtful|practice|inactive|active|returns?|concussion|surgery|IR)\b/i',$headline)=>'availability',
+        (bool)preg_match('/\b(starts?|starter|snaps?|workload|role|targets?|depth chart|backfield|limited)\b/i',$headline)=>'usage',
+        (bool)preg_match('/\b(traded|signed|released|waived|activated|elevated|promoted|benched)\b/i',$headline)=>'transaction',
+        default=>'general',
+    };
+}
+
 function updateNews(): string
 {
     $sources=config()['sources']??[];
     $names=[];
-    foreach (query('SELECT name FROM players') as $row) {
+    $ids=[];
+    foreach (query('SELECT id,name,team FROM players') as $row) {
         $name=nameKey($row['name']);
         if (str_contains($name,' ')) {
             $names[$name]=$row['name'];
             $base=preg_replace('/ (jr|sr|ii|iii|iv)$/','',$name);
             $names[$base]??=$row['name'];
+            $ids[$base][$row['id']]=$row['team'];
         }
     }
     if (!$names) throw new RuntimeException('Refresh players first');
     $items=$status=[];
     $old=snapshot('news');
+    $paused=snapshot('paused_sources');
+    $validators=[];
     foreach ($sources as $label=>$source) {
+        if (!empty($paused[$label]) || ($source['enabled']??true)!==true || ($source['storage_allowed']??true)!==true) continue;
+        $retained=[];
+        foreach ($old['items']??[] as $article) {
+            if ($article['source']===$label && strtotime($article['published_at'])>=time()-604800 &&
+                in_array(parse_url($article['url'],PHP_URL_HOST),$source['hosts']??[],true)) {
+                $retained[$article['url'].'|'.$article['player_name']]=$article;
+            }
+        }
+        $key=$source['url']??'';
+        $previous=$retained ? ($old['validators'][$key]??[]) : [];
         try {
             $raw=match ($source['type']) {
-                'rss'=>rssNews($source['url']),
+                'rss'=>rssNews($source['url'],$previous,$validators[$key]),
                 'mcp'=>mcpNews($source),
                 default=>throw new RuntimeException('Unknown source type'),
             };
+            if ($raw===null) {
+                $validators[$key]=$previous;
+                $items+=$retained;
+                $status[$label]=['ok'=>true,'error'=>null,'items'=>count($retained)];
+                continue;
+            }
             $batch=[];
             foreach (array_slice($raw,0,500) as $item) {
-                $url=$item['url']??'';
+                $url=trim($item['url']??'');
                 $headline=trim(strip_tags($item['headline']??''));
-                $date=strtotime($item['published_at']??'');
+                $date=articleTime($source['url']??'', $item['published_at']??'',time());
                 if (!$headline || strlen($headline)>600 || !$date || $date<time()-604800 || $date>time()+300 ||
                     !filter_var($url,FILTER_VALIDATE_URL) || parse_url($url,PHP_URL_SCHEME)!=='https' ||
                     !in_array(strtolower(parse_url($url,PHP_URL_HOST)??''),$source['hosts'],true)) continue;
@@ -110,27 +158,35 @@ function updateNews(): string
                     }
                 }
                 foreach (array_unique($matches ?: ['']) as $name) {
-                    $batch[$url.'|'.$name]=['source'=>$label,'player_name'=>$name,'headline'=>$headline,'url'=>$url,
-                        'published_at'=>gmdate('c',$date),'scraped_at'=>gmdate('c')];
+                    $base=preg_replace('/ (jr|sr|ii|iii|iv)$/','',nameKey($name));
+                    $candidates=$ids[$base]??[];
+                    if (count($candidates)>1 && isset($source['team'])) {
+                        $candidates=array_filter($candidates,fn($team)=>$team===$source['team']);
+                    }
+                    $pid=count($candidates)===1 ? (string)array_key_first($candidates) : null;
+                    $direct=$base!=='' && str_contains(' '.nameKey($headline).' ',' '.$base.' ');
+                    // Preserve an earlier ESPN correction once the labelled wall time catches up.
+                    $published=gmdate('c',$date);
+                    $prior=$retained[$url.'|'.$name]??null;
+                    if ($prior && $prior['headline']===$headline && parse_url($url,PHP_URL_HOST)==='www.espn.com') {
+                        $published=min($published,$prior['published_at']);
+                    }
+                    $batch[$url.'|'.$name]=['player_id'=>$pid,'direct'=>$direct,'event'=>eventType($headline),'source'=>$label,'player_name'=>$name,'headline'=>$headline,'url'=>$url,
+                        'published_at'=>$published,'scraped_at'=>gmdate('c')];
                 }
             }
             if (!$batch) throw new RuntimeException('No valid recent articles');
-            $items += $batch;
+            $items += $batch + $retained;
             $status[$label]=['ok'=>true,'error'=>null,'items'=>count($batch)];
         } catch (Throwable $e) {
-            $count=0;
-            foreach ($old['items']??[] as $article) {
-                if ($article['source']===$label && strtotime($article['published_at'])>=time()-604800 &&
-                    in_array(parse_url($article['url'],PHP_URL_HOST),$source['hosts']??[],true)) {
-                    $items[$article['url'].'|'.$article['player_name']]=$article;
-                    $count++;
-                }
-            }
+            $items+=$retained;
+            $count=count($retained);
+            unset($validators[$key]);
             $status[$label]=['ok'=>false,'error'=>$e->getMessage(),'items'=>$count];
         }
     }
-    usort($items,fn($a,$b)=>strcmp($b['published_at'],$a['published_at']));
-    saveSnapshot('news',compact('items','status'));
+    usort($items,fn($a,$b)=>[$b['published_at'],$b['url']] <=> [$a['published_at'],$a['url']]);
+    saveSnapshot('news',compact('items','status','validators'));
     if (!$sources) throw new RuntimeException('No approved news sources configured');
     $failed=array_keys(array_filter($status,fn($s)=>!$s['ok']));
     if ($failed) throw new RuntimeException('Check sources: '.implode(', ',$failed));

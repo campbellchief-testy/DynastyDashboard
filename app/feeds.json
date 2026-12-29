@@ -1,0 +1,186 @@
+{
+  "ARI official": {
+    "url": "https://www.azcardinals.com/rss/news",
+    "team": "ARI",
+    "kind": "team"
+  },
+  "ATL official": {
+    "url": "https://www.atlantafalcons.com/rss/news",
+    "team": "ATL",
+    "kind": "team"
+  },
+  "BAL official": {
+    "url": "https://www.baltimoreravens.com/rss/news",
+    "team": "BAL",
+    "kind": "team"
+  },
+  "BUF official": {
+    "url": "https://www.buffalobills.com/rss/news",
+    "team": "BUF",
+    "kind": "team"
+  },
+  "CAR official": {
+    "url": "https://www.panthers.com/rss/news",
+    "team": "CAR",
+    "kind": "team"
+  },
+  "CHI official": {
+    "url": "https://www.chicagobears.com/rss/news",
+    "team": "CHI",
+    "kind": "team"
+  },
+  "CIN official": {
+    "url": "https://www.bengals.com/rss/news",
+    "team": "CIN",
+    "kind": "team"
+  },
+  "CLE official": {
+    "url": "https://www.clevelandbrowns.com/rss/news",
+    "team": "CLE",
+    "kind": "team"
+  },
+  "DAL official": {
+    "url": "https://www.dallascowboys.com/rss/news",
+    "team": "DAL",
+    "kind": "team"
+  },
+  "DEN official": {
+    "url": "https://www.denverbroncos.com/rss/news",
+    "team": "DEN",
+    "kind": "team"
+  },
+  "DET official": {
+    "url": "https://www.detroitlions.com/rss/news",
+    "team": "DET",
+    "kind": "team"
+  },
+  "GB official": {
+    "url": "https://www.packers.com/rss/news",
+    "team": "GB",
+    "kind": "team"
+  },
+  "HOU official": {
+    "url": "https://www.houstontexans.com/rss/news",
+    "team": "HOU",
+    "kind": "team"
+  },
+  "IND official": {
+    "url": "https://www.colts.com/rss/news",
+    "team": "IND",
+    "kind": "team"
+  },
+  "JAX official": {
+    "url": "https://www.jaguars.com/rss/news",
+    "team": "JAX",
+    "kind": "team"
+  },
+  "KC official": {
+    "url": "https://www.chiefs.com/rss/news",
+    "team": "KC",
+    "kind": "team"
+  },
+  "LV official": {
+    "url": "https://www.raiders.com/rss/news",
+    "team": "LV",
+    "kind": "team"
+  },
+  "LAC official": {
+    "url": "https://www.chargers.com/rss/news",
+    "team": "LAC",
+    "kind": "team"
+  },
+  "LAR official": {
+    "url": "https://www.therams.com/rss/news",
+    "team": "LAR",
+    "kind": "team"
+  },
+  "MIA official": {
+    "url": "https://www.miamidolphins.com/rss/news",
+    "team": "MIA",
+    "kind": "team"
+  },
+  "MIN official": {
+    "url": "https://www.vikings.com/rss/news",
+    "team": "MIN",
+    "kind": "team"
+  },
+  "NE official": {
+    "url": "https://www.patriots.com/rss/news",
+    "team": "NE",
+    "kind": "team"
+  },
+  "NO official": {
+    "url": "https://www.neworleanssaints.com/rss/news",
+    "team": "NO",
+    "kind": "team"
+  },
+  "NYG official": {
+    "url": "https://www.giants.com/rss/news",
+    "team": "NYG",
+    "kind": "team"
+  },
+  "NYJ official": {
+    "url": "https://www.newyorkjets.com/rss/news",
+    "team": "NYJ",
+    "kind": "team"
+  },
+  "PHI official": {
+    "url": "https://www.philadelphiaeagles.com/rss/news",
+    "team": "PHI",
+    "kind": "team"
+  },
+  "PIT official": {
+    "url": "https://www.steelers.com/rss/news",
+    "team": "PIT",
+    "kind": "team"
+  },
+  "SF official": {
+    "url": "https://www.49ers.com/rss/news",
+    "team": "SF",
+    "kind": "team"
+  },
+  "SEA official": {
+    "url": "https://www.seahawks.com/rss/news",
+    "team": "SEA",
+    "kind": "team"
+  },
+  "TB official": {
+    "url": "https://www.buccaneers.com/rss/news",
+    "team": "TB",
+    "kind": "team"
+  },
+  "TEN official": {
+    "url": "https://www.tennesseetitans.com/rss/news",
+    "team": "TEN",
+    "kind": "team"
+  },
+  "WAS official": {
+    "url": "https://www.commanders.com/rss/news",
+    "team": "WAS",
+    "kind": "team"
+  },
+  "Pro Football Rumors": {
+    "url": "https://www.profootballrumors.com/feed",
+    "kind": "rumour"
+  },
+  "NFL Trade Rumors": {
+    "url": "https://nfltraderumors.co/feed/",
+    "kind": "rumour"
+  },
+  "Yahoo Sports": {
+    "url": "https://sports.yahoo.com/nfl/rss/",
+    "kind": "national"
+  },
+  "CBS Sports": {
+    "url": "https://www.cbssports.com/rss/headlines/nfl/",
+    "kind": "national"
+  },
+  "ESPN": {
+    "url": "https://www.espn.com/espn/rss/nfl/news",
+    "kind": "national"
+  },
+  "FantasyPros": {
+    "url": "https://www.fantasypros.com/feed/",
+    "kind": "analysis"
+  }
+}

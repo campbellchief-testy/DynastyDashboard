@@ -29,6 +29,9 @@ jobs:
           PYTHONWARNINGS: error::ResourceWarning
         run: python -m unittest discover -p "test_*.py" -v
 
+      - name: Test private dashboard and news policy
+        run: php app/test.php
+
       - name: Test trade calculator validation and rendering
         run: |
           php scripts/test_trade_calculator_validation.php

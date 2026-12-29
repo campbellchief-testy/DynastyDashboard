@@ -30,7 +30,7 @@ mkdir($dir,0700);
 putenv("DYNASTY_HOME=$dir");
 file_put_contents("$dir/config.json",json_encode(['username'=>'demo','chat'=>true,
     'admin'=>password_hash('admin-test',PASSWORD_DEFAULT),'viewer'=>password_hash('viewer-test',PASSWORD_DEFAULT),
-    'sources'=>['Mock'=>['type'=>'mcp','command'=>[PHP_BINARY,__FILE__,'mock'],'hosts'=>['news.example'],'tool'=>'nfl']]]));
+    'sources'=>['Mock'=>['ai_allowed'=>true,'chat_allowed'=>true,'predictions_allowed'=>true,'kind'=>'team','type'=>'mcp','command'=>[PHP_BINARY,__FILE__,'mock'],'hosts'=>['news.example'],'tool'=>'nfl']]]));
 $year=(int)gmdate('Y');
 $phase='regular';
 $trades=[['season'=>$year,'round'=>1,'roster_id'=>1,'owner_id'=>2],['season'=>$year,'round'=>2,'roster_id'=>2,'owner_id'=>1]];
@@ -69,6 +69,25 @@ $ideas=shortlist($team,$directory);
 check(array_column($ideas,'id')===['3','4','6'],'drop, shop and opponent target with taxi and starters protected');
 updateNews();
 check(count(snapshot('news')['items'])===1 && snapshot('news')['items'][0]['player_name']==='Test Player','MCP, host filtering, recency, deduplication and player matching');
+$original=snapshot('news');
+$story=$original['items'][0];
+check($story['player_id']==='1' && count(predictionNews()[1])===1,'direct player ID match for predictions');
+check(!sourceAllows([], 'Chat') && !sourceAllows(['ai_allowed'=>true], 'Predictions') &&
+    !sourceAllows(['ai_allowed'=>true,'predictions_allowed'=>true,'kind'=>'rumour'],'Predictions'),'separate model permissions');
+$now=time();
+$older=['published_at'=>gmdate('c',$now-48*3600)]+$story;
+check(abs(storyWeight($older,[],$now)/storyWeight(['published_at'=>gmdate('c',$now)]+$story,[],$now)-0.5)<0.001,'48-hour half-life');
+$aged=[['published_at'=>gmdate('c',$now-8*86400)]+$story,
+    ['published_at'=>gmdate('c',$now-4*86400)]+$story,$older,$story];
+saveSnapshot('news',['items'=>$aged]);
+check(count(newsForUse('Display'))===3 && newsForUse('Display')[0]===$story && count(newsForUse('Predictions'))===2 &&
+    count(predictionNews()[1])===1,'age ordering, expiry, prediction window and duplicates');
+saveSnapshot('paused_sources',['Mock'=>true]);
+check(!predictionNews() && !newsForUse('Chat') && !newsForUse('Roster AI'),'pause applies before next refresh');
+saveSnapshot('paused_sources',[]);
+saveSnapshot('news',$original);
+check(eventType('Test Player could start')==='speculation','speculation excluded');
+check(articleTime('https://www.espn.com/espn/rss/nfl/news','Tue, 29 Dec 2026 16:00:00 EST',strtotime('2026-12-29 17:00 UTC'))===strtotime('2026-12-29 16:00 UTC'),'ESPN timestamp correction');
 putenv('OPENAI_API_KEY=sk-test-only-sentinel');
 $payload=chatInput($team,[],'What changed?',$directory);
 $data=json_decode(substr($payload['input'][0]['content'],11),true);

@@ -1,11 +1,16 @@
 <?php
 declare(strict_types=1);
 
-function download(string $url, int $limit=8000000): string
+function download(string $url, int $limit=8000000, array $headers=[], ?array &$validators=null): string
 {
     $curl = curl_init($url);
     $body = '';
     curl_setopt_array($curl, [
+        CURLOPT_HTTPHEADER=>$headers,
+        CURLOPT_HEADERFUNCTION=>static function ($ch,$line) use (&$validators) {
+            if (preg_match('/^(etag|last-modified): *([^\r\n]+)/i',$line,$m)) $validators[strtolower($m[1])]=trim($m[2]);
+            return strlen($line);
+        },
         CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS, CURLOPT_CONNECTTIMEOUT=>8, CURLOPT_TIMEOUT=>60,
         CURLOPT_ENCODING=>'', CURLOPT_USERAGENT=>'DynastyDashboard/1.0',
         CURLOPT_WRITEFUNCTION=>static function ($ch, $chunk) use (&$body,$limit) {
@@ -14,7 +19,9 @@ function download(string $url, int $limit=8000000): string
             return strlen($chunk);
         },
     ]);
-    if (!curl_exec($curl) || curl_getinfo($curl,CURLINFO_RESPONSE_CODE)!==200) {
+    $success=curl_exec($curl);
+    if ($success && $headers && curl_getinfo($curl,CURLINFO_RESPONSE_CODE)===304) return '';
+    if (!$success || curl_getinfo($curl,CURLINFO_RESPONSE_CODE)!==200) {
         throw new RuntimeException('Download failed for '.parse_url($url,PHP_URL_HOST).' HTTP '.curl_getinfo($curl,CURLINFO_RESPONSE_CODE));
     }
     return $body;

@@ -24,6 +24,7 @@ try {
     $week = (int) ($_SESSION['predictions_week'] ?? 0);
     // Reload the authoritative file here: no browser-supplied line, player, projection, version or lock is accepted.
     $document = predictions_load_markets((string) $league['league_id'], $season, $week);
+    predictions_check_displayed_lines(predictions_open_market_map($document), $picks, $_POST['shown'] ?? null);
     predictions_submit_card(predictions_database(), $identity, $league, $document, $picks);
     predictions_redirect('card.php?submitted=1');
 } catch (DomainException | PDOException $exception) {

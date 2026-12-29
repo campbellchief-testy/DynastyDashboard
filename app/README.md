@@ -1,24 +1,95 @@
-# Private Dynasty Dashboard
+# Deploy Dynasty Dashboard on lukesplace.net
 
-This PHP app runs alongside the existing Python tools. Only `app/public/` belongs on the web. The old static dashboard, predictions and calculator are separate deployments. Remove public access to old reports when switching over. This login protects only the new site.
+Run these commands as the Plesk subscription user that also runs PHP-FPM. Use PHP 8.2+ with PDO SQLite, curl and SimpleXML in both CLI and FPM. If the system PHP differs, use the matching Plesk binary, for example `/opt/plesk/php/8.3/bin/php`. PHP needs access to the checkout and private folder under the vhost. Serve the site over HTTPS with index.php as a directory index.
 
-## VPS setup
+## First deployment
 
-Use PHP 8.2+ with PDO SQLite, curl and SimpleXML. Allow 512 MB for the CLI player import. Use a dedicated unprivileged service account. Keep the repository outside your web root. From the checkout, as that account, run
+Place the checkout in `/var/www/vhosts/lukesplace.net/dashboard`. Run
 
-```sh
-umask 077
-export DYNASTY_HOME=/srv/dynasty-data
-mkdir -p "$DYNASTY_HOME"
-cp -n app/config.example.json "$DYNASTY_HOME/config.json"
-read -rs -p 'Admin password: ' password
-printf '%s' "$password" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT), PHP_EOL;'
-unset password
+```bash
+cd /var/www/vhosts/lukesplace.net/dashboard
+php scripts/deploy.php
 ```
 
-Use Bash for that prompt. Put the resulting hash in `admin`. Generate a separate hash for `viewer` if desired. Enter your Sleeper username in `username`. Protect the config against changes by the web process. The web process needs read access to config and write access to SQLite and its journal directory. Use a dedicated pool and restrict filesystem permissions. Back up the SQLite database with SQLite's backup command.
+The first interactive run asks for the Sleeper username, whether to enable the RSS catalogue and an admin password. It stores only the password hash. To customise first, copy app/config.example.json to the private config path below, use mode 0600 and supply an admin hash. The deployer leaves existing configuration in place.
 
-Set your HTTPS virtual host's document root to the absolute path of **app/public**. Route only index.php to PHP-FPM and serve style.css directly. Deny all other paths, directory listings and PHP source downloads. Keep display_errors off. Set DYNASTY_HOME for both PHP-FPM and cron. Never expose the repository, .env, private config, database, logs, PHP diagnostics or analysis caches through a web alias. Disable caching for authenticated pages at the proxy.
+If the destination already contains a static site or separately installed tools, the script stops. Review the folder for custom files and take a backup first. To archive the **entire** old dashboard folder privately and replace it, run `php scripts/deploy.php --adopt` once. Any old web server rules and custom files remain in the archive. Disable older scheduled jobs that write public index.html or publish JSON into httpdocs.
+
+The app is served at [lukesplace.net/dashboard/](https://lukesplace.net/dashboard/). Sign in and check Admin, Predictions and Trade calculator. All three require the dashboard login. Predictions also checks its own authorised Sleeper identity. Keep authorised_users.json in the private checkout and check that your account is enabled.
+
+## After each update
+
+```bash
+cd /var/www/vhosts/lukesplace.net/dashboard
+git pull --ff-only && php scripts/deploy.php
+```
+
+The script needs no root privileges. It validates the PHP files, creates any missing database tables, stages a versioned private copy of the web code and publishes fixed PHP entry points and static assets. It moves the previous public folder to private storage before switching directories. A short interruption is possible. If the final move fails it attempts to restore the previous folder. To revert code, check out a known good revision with the deployer and deploy again. Refresh PHP-FPM's opcode cache if your host disables timestamp checks.
+
+## Files and SQLite
+
+All paths are relative to `/var/www/vhosts/lukesplace.net/`. The deployer derives this directory from its location.
+
+| Path | Contents |
+|---|---|
+| `dashboard/` | Git checkout, CLI jobs, Python agents and generated data files |
+| `httpdocs/dashboard/` | Public entry points, CSS and JavaScript |
+| `private/dynasty-dashboard/config.json` | Private setup and permissions |
+| `private/dynasty-dashboard/dashboard.sqlite` | Players, snapshots, news, pick history, jobs, login throttling, prediction cards, picks and results |
+| `private/dynasty-dashboard/releases/` | Private PHP releases and previous public folders |
+
+There is one active SQLite database. Its temporary -wal and -shm files belong to SQLite. Leave them alone. The generated forecast JSON, news provider configuration, reports and logs remain separate. The deployer retains earlier releases. When pruning, preserve the current release named by `httpdocs/dashboard/.dynasty-release` and any releases still needed by archived launchers.
+
+The deployed routes and checkout's PHP jobs resolve the shared database automatically. The Python settlement command also discovers it in this layout. Remove legacy PREDICTIONS_DB_PATH overrides, local_config.php overrides and conflicting DYNASTY_HOME settings from cron and the shell. For other scripts, use these settings
+
+```bash
+export DYNASTY_HOME=/var/www/vhosts/lukesplace.net/private/dynasty-dashboard
+export PREDICTIONS_DB_PATH="$DYNASTY_HOME/dashboard.sqlite"
+export DASHBOARD_DATA_DIR=/var/www/vhosts/lukesplace.net/dashboard
+export DASHBOARD_OUTPUT_PATH="$DYNASTY_HOME/report.html"
+```
+
+Keep OPENAI_API_KEY in a private service environment. Never put keys, the checkout, databases, backups or logs in httpdocs. For chat and scheduled analysis, follow the sections below. The public deployment does not run agents or install Python dependencies.
+
+## Existing databases and backup
+
+For a new installation skip migration. If moving an existing dashboard database, stop writers first, back up the old database using the SQLite CLI and place that backup at the new private dashboard.sqlite path **before first deployment**. Copy the existing private config.json as well. Never overwrite an existing destination database.
+
+For an existing separate Predictions database, pause submissions, settlement and workers during cutover. After deployment and before allowing new cards, run once from the checkout, substituting the actual old path
+
+```bash
+php scripts/import_predictions.php /absolute/private/path/to/predictions.sqlite
+```
+
+The importer opens the old database read-only, checks both table layouts and creates a private pre-import backup. It copies card and pick IDs, submitted lines and settled results in a transaction. It refuses to merge into nonempty prediction tables. Verify History and the leaderboard before resuming jobs. Keep the original file as a backup.
+
+For a consistent routine backup with the SQLite CLI, use
+
+```bash
+umask 077
+cd /var/www/vhosts/lukesplace.net/private/dynasty-dashboard
+sqlite3 dashboard.sqlite ".backup 'dashboard-$(date +%Y%m%d-%H%M%S).sqlite'"
+```
+
+Back up config.json and any generated files you need separately.
+
+## Initial data and scheduling
+
+Run these from the checkout. The news job needs approved sources.
+
+```bash
+php -d memory_limit=512M app/run.php players
+php app/run.php teams
+php app/run.php news
+```
+
+Use this crontab as the subscription user. The worker handles Admin requests. The full job includes any configured paid analysis and weekly predictions.
+
+```cron
+* * * * * cd /var/www/vhosts/lukesplace.net/dashboard && php -d memory_limit=512M app/run.php worker
+5,35 * * * * cd /var/www/vhosts/lukesplace.net/dashboard && php -d memory_limit=512M app/run.php news
+15 */4 * * * cd /var/www/vhosts/lukesplace.net/dashboard && php -d memory_limit=512M app/run.php all
+```
 
 ## OpenAI and roster research
 
@@ -26,7 +97,7 @@ Chat is off by default. Set `chat` to true and supply **OPENAI_API_KEY** through
 
 Chat sends the selected roster, picks, value suggestions, matched news headlines, question and up to four recent exchanges to the [Responses API](https://developers.openai.com/api/docs/guides/text). Requests use store=false. History lives in the PHP session per league. Clear chat removes that league's history. Allow at least 60 seconds for PHP-FPM requests.
 
-For optional scheduled analysis, install the repository's Python requirements as described in SETUP.md. Set `analysis` to the absolute path of the virtual environment's Python interpreter. Set the existing AI provider variables for the worker. The Python agent still needs its own provider credentials. The worker overrides DASHBOARD_OUTPUT_PATH to write private report.html. The Analysis link serves a sandboxed copy with scripts disabled. The legacy report's calculator and predictions links require separate deployments. The Python pipeline can incur model charges and still uses its existing contract, ranking and trade data integrations. The PHP app and news import can run independently.
+For optional scheduled analysis, install the repository's Python requirements as described in SETUP.md. Set `analysis` to the absolute path of the virtual environment's Python interpreter. Set the existing AI provider variables for the worker. The Python agent still needs its own provider credentials. The worker overrides DASHBOARD_OUTPUT_PATH to write private report.html. The Analysis link serves a sandboxed copy with scripts disabled. Use the dashboard navigation for the bundled calculator and Predictions. The Python pipeline can incur model charges and still uses its existing contract, ranking and trade data integrations. The PHP app and news import can run independently.
 
 The trade values job runs the existing RosterAudit agent and refreshes player_directory.json, including labelled FantasyPros estimates. The app hides directories older than 14 days. Run values before analysis for the freshest prices. The analysis job builds the shortlist before launching Python. It tries a value refresh if the directory is missing or expired. The Python model may use cached analysis for unchanged inputs.
 
@@ -34,14 +105,23 @@ Dynasty suggestions use 1QB or superflex values. They protect starters, taxi and
 
 ## Approve news providers
 
-No vendor is implicitly approved. Add only feeds or local MCP tools you trust and have permission to use. Replace the empty sources object with your own entries. These examples use placeholder hosts.
+The example configuration enables the RSS catalogue in `app/feeds.json`. It includes the 32 team sites, Pro Football Rumors, NFL Trade Rumors, Yahoo Sports, CBS Sports, ESPN and FantasyPros. Existing installations can opt in with `"rss_catalog": true`. Set it to false for a custom allowlist only. Verify your right to store and display content before use. RotoWire is excluded.
+
+By default an enabled catalogue feed may cache headlines and links for private display only. No feed receives AI permission automatically. In the private config, each key under `sources` overrides a catalogue entry by exact name or adds a custom feed. Set `enabled` or `storage_allowed` to false to stop collection. Admin can pause and resume a configured source, but cannot grant additional permissions or change commands. Pausing hides its stories immediately and excludes them from future inputs. Refresh news to clear paused entries. Existing reports, submitted cards and earlier chat messages are separate records.
+
+After confirming permission, use the following structure for a source you control. These examples use placeholder hosts.
 
 ```json
 {
   "Approved feed": {
     "type": "rss",
     "url": "https://feeds.example.org/nfl.rss",
-    "hosts": ["sports.example.org"]
+    "hosts": ["sports.example.org"],
+    "display_allowed": true,
+    "storage_allowed": true,
+    "ai_allowed": true,
+    "chat_allowed": true,
+    "predictions_allowed": true
   },
   "Approved wire": {
     "type": "mcp",
@@ -61,6 +141,26 @@ RSS 2.0 needs title, HTTPS link and pubDate. Redirects are disabled. Local MCP u
 
 Use real publication timestamps. Optional body text helps name matching. Only exact approved article hosts and the last seven days are accepted. Review name matches for ambiguous players. Failed feeds retain eligible cached stories and mark the job as an error. Refresh news immediately after changing the allowlist. The local Python news path is selected by DYNASTY_HOME. Legacy Python runs without it still invoke the original scrapers.
 
+## Recency and weekly predictions
+
+The dashboard, roster agent and chat use the last seven days. Recency weight halves every 48 hours. Source type, direct headline mentions and speculation affect ranking. The weights express editorial priority, not probabilities. The importer retains eligible stories when feeds roll over, trims padded CBS links and corrects implausibly future ESPN timestamps when the UTC interpretation is already in the past. Refreshes respect ETag and Last-Modified where available.
+
+The weekly prediction agent requires both `ai_allowed` and `predictions_allowed`. Chat requires both `ai_allowed` and `chat_allowed`. Roster analysis requires `ai_allowed`. Disabling display alone does not disable AI use. Only grant the permissions you have verified. Without eligible stories the existing weekly model can still use roster facts and may incur API charges.
+
+Weekly news expires after 72 hours and its ranking weight halves every 24 hours. Only direct, uniquely resolved Sleeper player matches with availability, transaction or usage headlines qualify. Rumour and analysis feeds, speculative headlines and body-only mentions are excluded. The top three distinct headlines per player are supplied with source, event type, publication time and age band. These are heuristic filters. They can miss an update or misclassify a headline. Sleeper status still controls eligibility. The model's existing adjustment limit is three points in either direction.
+
+For weekly Predictions generation, set `analysis` to the virtual environment Python path. Configure the worker with the provider credentials and the same private DASHBOARD_DATA_DIR used by Predictions. It must contain authorised_users.json with the configured Sleeper username enabled, player_directory.json and player_cache.json. The Python analysis pipeline normally writes those player files in the checkout. Keep the directory in sync if using a different location. Keep DYNASTY_HOME set for manual generation too.
+
+Set the following private config field for the desired week. Replace the example with the correct season, week and actual first kickoff or earlier cutoff. Use UTC or an explicit offset.
+
+```json
+"predictions": {"season": "2027", "week": 1, "lock_at": "2027-09-09T22:00:00Z"}
+```
+
+Run `php app/run.php news`, then `php app/run.php predictions`, or queue Weekly predictions from Admin. The job uses the current local cache for all leagues owned by the configured, authorised username. Full refresh includes predictions until the configured lock time. The operator sets a new period each week. Leave predictions null to disable automatic publication. Manual Python runs without a matching period do not receive local prediction news. Legacy runs without DYNASTY_HOME still use the legacy player cache.
+
+Deploy the updated Predictions card and submission handler together. A changed line requires the player to review the card again. Previously submitted lines and settlement are unchanged. The publisher refuses to replace locked weeks, change an existing deadline or overwrite individually timed markets. Keep provider logs private.
+
 ## Run and schedule
 
 ```sh
@@ -71,14 +171,6 @@ php app/run.php values       # optional Python integration
 php app/run.php analysis     # optional Python integration
 php app/run.php worker       # drain admin queue once
 php app/test.php            # offline fixtures
-```
-
-Example crontab for a checkout at /srv/DynastyDashboard
-
-```cron
-DYNASTY_HOME=/srv/dynasty-data
-* * * * * cd /srv/DynastyDashboard && php -d memory_limit=512M app/run.php worker
-15 */4 * * * cd /srv/DynastyDashboard && php -d memory_limit=512M app/run.php all
 ```
 
 Full refresh updates players at most daily, teams, news and optional analysis. Without sources the news job reports a configuration error. A lock prevents overlapping jobs. Exit 75 means another worker is busy. Admin queues fixed tasks only. Reload Admin to see results. Keep worker logs private.

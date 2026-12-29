@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tempfile
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 from urllib.parse import quote
@@ -20,7 +21,7 @@ import httpx
 
 from .common import write_json_atomic
 from .paths import PROJECT_ROOT
-from .predictions_market_agent import generate_markets
+from .predictions_market_agent import ANALYSIS_VERSION, generate_markets
 
 log = logging.getLogger(__name__)
 ROOT = PROJECT_ROOT
@@ -160,6 +161,23 @@ def generation_lock(path: Path, *, blocking: bool = False) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def check_market_window(snapshot: dict, path: Path) -> None:
+    """Never reopen a closed week or discard individual market lock times."""
+    previous = _load_object(path, "existing markets") if path.exists() else {}
+    if any(m.get("lock_at") for m in previous.get("markets", []) if isinstance(m, dict)):
+        raise GenerationError("Individual market locks require manual review")
+    existing = previous.get("lock_at")
+    if existing and snapshot.get("lock_at") != existing:
+        raise GenerationError("Cannot change an existing prediction deadline")
+    if deadline := snapshot.get("lock_at"):
+        try:
+            end = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
+            if end <= datetime.now(timezone.utc):
+                raise GenerationError("Prediction week closed")
+        except (TypeError, AttributeError, ValueError) as exc:
+            raise GenerationError("Invalid prediction deadline") from exc
+
+
 def publish_one(snapshot: dict, data_dir: Path, *, generator: Callable[..., dict] = generate_markets) -> tuple[dict, Path, str]:
     season, week, league_id = str(snapshot["season"]), int(snapshot["week"]), str(snapshot["league_id"])
     final_path = data_dir / "prediction_markets" / season / f"week_{week}" / f"{league_id}.json"
@@ -167,7 +185,7 @@ def publish_one(snapshot: dict, data_dir: Path, *, generator: Callable[..., dict
     snapshot_path = data_dir / "prediction_snapshots" / season / f"week_{week}" / f"{league_id}.json"
     cache_path = data_dir / "weekly_player_analysis.json"
     with generation_lock(lock_path):
-        write_json_atomic(snapshot_path, snapshot)
+        check_market_window(snapshot, final_path)
         # Stage the market document separately. Only replace the authoritative
         # file after market generation returns and the staged document validates.
         with tempfile.TemporaryDirectory(dir=data_dir, prefix=".prediction-market-") as staging, \
@@ -177,7 +195,8 @@ def publish_one(snapshot: dict, data_dir: Path, *, generator: Callable[..., dict
             reusable = 0
             for player in expected:
                 entry = before.get(f"{season}:{week}:{player.get('player_id')}")
-                if isinstance(entry, dict) and entry.get("input_hash") == player.get("input_hash"):
+                if (isinstance(entry, dict) and entry.get("input_hash") == player.get("input_hash")
+                        and entry.get("analysis_version") == ANALYSIS_VERSION):
                     reusable += 1
             result = generator(snapshot, cache_path=cache_path, markets_dir=Path(staging))
             staged = Path(staging) / season / f"week_{week}" / f"{league_id}.json"
@@ -186,6 +205,10 @@ def publish_one(snapshot: dict, data_dir: Path, *, generator: Callable[..., dict
                     or int(document.get("week", 0)) != week or not isinstance(document.get("markets"), list)):
                 raise GenerationError("Market generation produced an invalid document")
             final_path.parent.mkdir(parents=True, exist_ok=True)
+            check_market_window(snapshot, final_path)
+            if snapshot.get("lock_at") != document.get("lock_at"):
+                raise GenerationError("Staged market has a different deadline")
+            write_json_atomic(snapshot_path, snapshot)
             os.replace(staged, final_path)
             os.chmod(final_path, 0o644)
             status = "reused" if expected and reusable == len(expected) else ("generated" if result.get("markets") else "skipped")

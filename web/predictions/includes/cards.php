@@ -73,6 +73,16 @@ function predictions_open_market_map(array $document, ?DateTimeImmutable $now = 
     return $markets;
 }
 
+function predictions_check_displayed_lines(array $open, array $picks, mixed $shown): void
+{
+    foreach ($picks as $id => $_selection) {
+        if (!isset($open[$id]) || !is_array($shown) ||
+            ($shown[$id] ?? null) !== number_format((float)$open[$id]['line'], 1, '.', '')) {
+            throw new DomainException('A selected line changed or closed. Review the current card and try again.');
+        }
+    }
+}
+
 function predictions_normalise_picks(mixed $marketIds, mixed $selections): array
 {
     if (!is_array($marketIds) || !is_array($selections) || count($marketIds) !== count($selections)) {

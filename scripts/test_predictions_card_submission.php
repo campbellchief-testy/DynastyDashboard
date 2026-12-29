@@ -30,6 +30,13 @@ card_expect(isset(predictions_open_market_map($whitespaceDocument, new DateTimeI
 $picks = predictions_normalise_picks(['mkt_1'], ['over']);
 try { predictions_normalise_picks(array_fill(0, 7, 'market'), array_fill(0, 7, 'OVER')); card_expect(false, 'Oversized card was accepted.'); } catch (DomainException) {}
 try { predictions_normalise_picks(['mkt_1'], ['SIDEWAYS']); card_expect(false, 'Invalid selection was accepted.'); } catch (DomainException) {}
+predictions_check_displayed_lines(['mkt_1'=>$market], $picks, ['mkt_1'=>'12.5']);
+foreach ([null, [], ['mkt_1'=>'11.5']] as $shown) {
+    try {
+        predictions_check_displayed_lines(['mkt_1'=>$market], $picks, $shown);
+        card_expect(false, 'Missing or changed line accepted.');
+    } catch (DomainException) {}
+}
 $pdo = predictions_database();
 $identity = ['sleeper_user_id' => 'u1', 'sleeper_username' => 'user', 'display_name' => 'User'];
 $league = ['league_id' => 'L1', 'name' => 'League'];

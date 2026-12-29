@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 function directoryValues(): array
 {
-    $path=dirname(__DIR__).'/player_directory.json';
+    $path=(getenv('DASHBOARD_DATA_DIR') ?: dirname(__DIR__)).'/player_directory.json';
     if (!is_file($path) || filemtime($path)<time()-14*86400) return [];
     return json_decode(file_get_contents($path),true) ?: [];
 }

@@ -28,9 +28,8 @@ function chatInput(array $team,array $history,string $question,array $directory)
         if ($team['dynasty']) $p['price']=$directory[$id]['values'][$team['format']]??null;
         $context['roster'][]=$p;
     }
-    foreach (snapshot('news')['items']??[] as $item) {
-        if (!in_array($item['player_name'],$names,true) || strtotime($item['published_at'])<time()-604800 ||
-            !isset(config()['sources'][$item['source']])) continue;
+    foreach (newsForUse('Chat') as $item) {
+        if (isset($item['player_id']) ? !in_array($item['player_id'],$team['players']) : !in_array($item['player_name'],$names,true)) continue;
         $context['news'][]=array_intersect_key($item,array_flip(['headline','source','published_at','player_name']));
         if (count($context['news'])>=15) break;
     }

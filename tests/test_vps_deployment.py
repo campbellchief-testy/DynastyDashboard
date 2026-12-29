@@ -1,0 +1,70 @@
+"""Exercise the Plesk directory layout with disposable files and no network."""
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from dynasty_dashboard.prediction_settlement_agent import settle
+
+
+@unittest.skipUnless(shutil.which("php"), "PHP CLI required")
+class DeploymentTest(unittest.TestCase):
+    def test_redeploy_and_import(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "dashboard"
+            source = Path(__file__).resolve().parents[1]
+            for sub in ["app", "web", "scripts"]:
+                shutil.copytree(source / sub, repo / sub, ignore=shutil.ignore_patterns(
+                    "private", "config.json", "local_config.php", "*.sqlite*", ".env"))
+            private = root / "private" / "dynasty-dashboard"
+            private.mkdir(parents=True)
+            public = root / "httpdocs" / "dashboard"
+            public.mkdir(parents=True)
+            (public / "index.html").write_text("legacy page")
+            env = dict(os.environ, DYNASTY_HOME=str(private))
+
+            def php(*args, ok=True):
+                result = subprocess.run(["php", *args], env=env, cwd=repo, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                return result.stdout
+
+            admin = php("-r", 'echo password_hash("test", PASSWORD_DEFAULT);')
+            cfg = json.dumps({"username": "fixture", "admin": admin, "sources": {}})
+            (private / "config.json").write_text(cfg)
+            php("scripts/deploy.php", ok=False)
+            self.assertTrue((public / "index.html").exists())
+            php("scripts/deploy.php", "--adopt")
+            self.assertFalse((public / "index.html").exists())
+            self.assertTrue(list(private.glob("releases/*/previous-public/index.html")))
+            self.assertTrue((public / "predictions" / "card.php").is_file())
+            self.assertTrue((public / "trade_calculator.php").is_file())
+            self.assertFalse(list(public.rglob("*.sqlite*")))
+            self.assertFalse(list(public.rglob("*.json")))
+            db = private / "dashboard.sqlite"
+            legacy = root / "old.sqlite"
+            php("-r", 'require "web/predictions/includes/database.php"; predictions_database("../old.sqlite");')
+            with closing(sqlite3.connect(legacy)) as old:
+                old.execute("INSERT INTO prediction_cards VALUES(7,'a','b','c','d','e',2026,4,'submitted','test',NULL,0)")
+                old.execute("INSERT INTO predictions VALUES(9,7,'m','42','Test','WR','GB','OVER',12.5,12,0,12,'v','PENDING',NULL)")
+                old.commit()
+            with closing(sqlite3.connect(db)) as con:
+                con.execute("INSERT INTO players VALUES('42','Test','WR','GB','')")
+                con.commit()
+            php("scripts/import_predictions.php", str(legacy))
+            php("scripts/import_predictions.php", str(legacy), ok=False)
+            php("scripts/deploy.php")
+            self.assertEqual((private / "config.json").read_text(), cfg)
+            scores = root / "actual_scores_2026_04.json"
+            scores.write_text(json.dumps({"season": 2026, "week": 4, "scores": {"42": 15}}))
+            self.assertEqual(settle(db, scores)["cards_completed"], 1)
+            with closing(sqlite3.connect(db)) as con:
+                self.assertEqual(con.execute("SELECT id FROM players").fetchall(), [("42",)])
+                self.assertEqual(con.execute("SELECT id,result FROM predictions").fetchall(), [(9, "WIN")])
+            with closing(sqlite3.connect(legacy)) as old:
+                self.assertEqual(old.execute("SELECT result FROM predictions").fetchone(), ("PENDING",))

@@ -21,3 +21,9 @@ predictions.sqlite-wal
 web/predictions/includes/local_config.php
 *.gz
 *.prev
+
+# Private prediction inputs and generated markets
+/prediction_snapshots/
+/prediction_markets/
+/.prediction_locks/
+/weekly_player_analysis.json

@@ -35,6 +35,20 @@ try {
         throw new RuntimeException('player_directory.json and player_cache.json must both be readable.');
     }
     $candidates = predictions_candidate_players($roster, $sleeperPlayers);
+    $lock = null;
+    if (getenv('DYNASTY_HOME')) {
+        require_once dirname(__DIR__) . '/app/core.php';
+        $period = config()['predictions'] ?? null;
+        $current = $period && (string)$period['season'] === $season && (int)$period['week'] === $week;
+        $lock = $current ? ($period['lock_at'] ?? null) : null;
+        $local = $lock && strtotime($lock)>time() ? predictionNews() : [];
+        foreach ($candidates as $candidate) {
+            $id = $candidate['player_id'];
+            // Do not reintroduce old or unapproved articles through the legacy cache.
+            $details[$id]['news_items'] = $local[$id] ?? [];
+            $details[$id]['news_injury_status'] = null;
+        }
+    }
     $format = predictions_trade_value_format($league);
     $projected = predictions_project_roster($candidates, $directory, $format, $season, $week, $details);
     $players = [];
@@ -61,7 +75,7 @@ try {
             'input_hash' => $projection['input_hash'],
         ]);
     }
-    echo json_encode([
+    echo json_encode(($lock ? ['lock_at'=>$lock] : []) + [
         'season' => $season,
         'week' => $week,
         'league_id' => (string) ($league['league_id'] ?? ''),

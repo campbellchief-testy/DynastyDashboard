@@ -53,7 +53,14 @@ function predictions_database_path(): string
         }
     }
     $configured = getenv('PREDICTIONS_DB_PATH');
-    return $configured !== false && $configured !== '' ? $configured : predictions_data_directory() . '/predictions.sqlite';
+    if ($configured !== false && $configured !== '') return $configured;
+    $home = getenv('DYNASTY_HOME');
+    if (!$home) {
+        $root = dirname(__DIR__, 3);
+        $vps = dirname($root) . '/private/dynasty-dashboard';
+        if (basename($root) === 'dashboard' && is_file($vps . '/config.json')) $home = $vps;
+    }
+    return $home ? $home . '/dashboard.sqlite' : predictions_data_directory() . '/predictions.sqlite';
 }
 
 function predictions_escape(mixed $value): string

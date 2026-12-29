@@ -88,6 +88,10 @@ $submitted = isset($_GET['submitted']) && $_GET['submitted'] === '1';
         <h3><?php echo predictions_escape($market['player_name'] ?? 'Unknown player'); ?></h3>
         <div class="market-line"><strong><?php echo predictions_escape(number_format((float) $market['line'], 1)); ?></strong><span>Fantasy points</span></div>
         <?php if (!empty($market['summary'])): ?><p class="market-summary"><?php echo predictions_escape($market['summary']); ?></p><?php endif; ?>
+        <?php if (!empty($market['news_sources'])): ?>
+          <p class="market-summary">Recent reports · <?=predictions_escape(implode(' · ', $market['news_sources']))?></p>
+        <?php endif; ?>
+        <input type="hidden" name="shown[<?=predictions_escape($marketId)?>]" value="<?=number_format((float)$market['line'], 1, '.', '')?>">
         <fieldset class="pick-controls"><legend class="sr-only">Prediction for <?php echo predictions_escape($market['player_name'] ?? 'player'); ?></legend>
           <label class="pick-button over"><input type="radio" name="pick[<?php echo predictions_escape($marketId); ?>]" value="OVER"> OVER</label>
           <label class="pick-button under"><input type="radio" name="pick[<?php echo predictions_escape($marketId); ?>]" value="UNDER"> UNDER</label>
