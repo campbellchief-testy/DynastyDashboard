@@ -39,7 +39,16 @@ class DeploymentTest(unittest.TestCase):
             (private / "config.json").write_text(cfg)
             php("scripts/deploy.php", ok=False)
             self.assertTrue((public / "index.html").exists())
-            php("scripts/deploy.php", "--adopt")
+            secret = "sk-fake-key-deployment-fixture"
+            (private / "openai.key").write_text(secret)
+            (private / "openai.key").chmod(0o600)
+            self.assertNotIn(secret, php("scripts/deploy.php", "--adopt", "--enable-chat"))
+            cfg = (private / "config.json").read_text()
+            self.assertTrue(json.loads(cfg)["chat"])
+            self.assertNotIn(secret, cfg)
+            for file in public.rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(secret.encode(), file.read_bytes())
             self.assertFalse((public / "index.html").exists())
             self.assertTrue(list(private.glob("releases/*/previous-public/index.html")))
             self.assertTrue((public / "predictions" / "card.php").is_file())
@@ -60,6 +69,7 @@ class DeploymentTest(unittest.TestCase):
             php("scripts/import_predictions.php", str(legacy), ok=False)
             php("scripts/deploy.php")
             self.assertEqual((private / "config.json").read_text(), cfg)
+            self.assertEqual((private / "openai.key").read_text(), secret)
             scores = root / "actual_scores_2026_04.json"
             scores.write_text(json.dumps({"season": 2026, "week": 4, "scores": {"42": 15}}))
             self.assertEqual(settle(db, scores)["cards_completed"], 1)

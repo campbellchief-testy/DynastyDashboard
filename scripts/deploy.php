@@ -4,6 +4,7 @@ declare(strict_types=1);
 // Run from the Plesk checkout as the subscription user.
 if (PHP_SAPI !== 'cli') exit;
 umask(0077);
+require __DIR__.'/deployment_settings.php';
 
 function ensureDir(string $path, int $mode=0700): void
 {
@@ -68,13 +69,16 @@ function subscriptionUid(string $user): int
     return (int)$uid;
 }
 
-function runAsSubscriptionUser(string $root, bool $adopt): void
+function runAsSubscriptionUser(string $root, array $flags): void
 {
     if (PHP_OS_FAMILY!=='Linux' || dirname($root)!=='/var/www/vhosts') return;
     $procUid=function_exists('posix_geteuid') ? posix_geteuid() : fileowner('/proc/self');
     if ($procUid===false) throw new RuntimeException('Cannot determine deployment UID.');
     $user=getenv('DASHBOARD_FPM_USER') ?: '';
-    if ($procUid!==0 && $user==='') return;
+    if ($procUid!==0 && $user==='') {
+        echo "Non-root deployment. Run as root with DASHBOARD_FPM_USER to install system cron.\n";
+        return;
+    }
     $uid=subscriptionUid($user);
     if ($procUid===$uid) return;
     if ($procUid!==0) throw new RuntimeException("Run deployment as $user.");
@@ -101,14 +105,27 @@ function runAsSubscriptionUser(string $root, bool $adopt): void
         throw new RuntimeException('Cannot transfer managed dashboard folder.');
     }
     $cmd=[$runuser,'-u',$user,'--',PHP_BINARY,__FILE__];
-    if ($adopt) $cmd[]='--adopt';
+    foreach (['--adopt','--set-openai-key','--enable-chat'] as $flag) {
+        if (in_array($flag,$flags,true)) $cmd[]=$flag;
+    }
+    $cron=!in_array('--skip-cron',$flags,true);
+    if ($cron) dashboardSchedule($root,$user,PHP_BINARY);
     echo "Deploying as $user using ".PHP_BINARY."\n";
     $child=proc_open($cmd,[STDIN,STDOUT,STDERR],$pipes,dirname(__DIR__),['PATH'=>'/usr/bin:/bin','DASHBOARD_FPM_USER'=>$user]);
     if (!$child) throw new RuntimeException('Could not switch to the subscription user.');
-    exit(proc_close($child)===0 ? 0 : 1);
+    if (proc_close($child)!==0) exit(1);
+    if ($cron) {
+        try {
+            installDashboardSchedule('/etc/cron.d',$root,$user,PHP_BINARY,in_array('--adopt-cron',$flags,true));
+        } catch (Throwable $e) {
+            fwrite(STDERR,"Site deployed, cron update failed: ".$e->getMessage()."\n");
+            exit(1);
+        }
+    }
+    exit(0);
 }
 
-function deploySite(bool $adopt): void
+function deploySite(array $flags): void
 {
     if (PHP_VERSION_ID<80200) throw new RuntimeException('Use PHP 8.2 or newer');
     foreach (['pdo_sqlite','curl','simplexml'] as $extension) {
@@ -122,7 +139,8 @@ function deploySite(bool $adopt): void
     if (basename($source)!=='dashboard' || !is_dir($web) || is_link($web) || is_link($target)) {
         throw new RuntimeException('Expected sibling dashboard and httpdocs directories. Symlinked destinations are refused.');
     }
-    runAsSubscriptionUser($root,$adopt);
+    runAsSubscriptionUser($root,$flags);
+    $adopt=in_array('--adopt',$flags,true);
     ensureDir("$root/private");
     ensureDir($home);
     if (!chmod($home,0700)) throw new RuntimeException('Cannot secure private directory');
@@ -146,6 +164,16 @@ function deploySite(bool $adopt): void
         throw new RuntimeException("Set a Sleeper username and an admin password hash in $home/config.json");
     }
 
+    require_once "$source/app/credentials.php";
+    if (in_array('--set-openai-key',$flags,true)) promptOpenAiKey($home);
+    if (in_array('--enable-chat',$flags,true)) {
+        if (chatKey()==='') throw new RuntimeException('Set the private key with --set-openai-key before enabling chat.');
+        $settings=json_decode(file_get_contents("$home/config.json"),false,32,JSON_THROW_ON_ERROR);
+        $settings->chat=true;
+        writeDeploymentFile("$home/config.json",json_encode($settings,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)."\n",0600);
+        echo "Roster chat enabled for signed-in users.\n";
+    }
+
     $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(4));
     ensureDir("$home/releases");
     $release="$home/releases/$id";
@@ -160,7 +188,7 @@ function deploySite(bool $adopt): void
     foreach (['index','league','card','submit','history','leaderboard','results'] as $page) {
         $routes["predictions/$page.php"]="web/predictions/$page.php";
     }
-    $files=['app/core.php','app/roster.php','app/chat.php','app/session.php','app/site.php',
+    $files=['app/credentials.php','app/core.php','app/roster.php','app/chat.php','app/session.php','app/site.php',
         'app/feeds.json','app/panels.php','web/includes/trade_calculator_data.php','web/trade_calculator_lib.php'];
     foreach (['authorised_users','bootstrap','cards','csrf','database','json','predictions','projection',
               'projection_config','results_data','sleeper'] as $lib) {
@@ -203,8 +231,12 @@ function deploySite(bool $adopt): void
 }
 
 try {
-    if ($argc>2 || ($argc===2 && $argv[1]!=='--adopt')) throw new RuntimeException('Usage: php scripts/deploy.php [--adopt]');
-    deploySite($argc===2);
+    $flags=array_slice($argv,1);
+    if (array_diff($flags,['--adopt','--adopt-cron','--skip-cron','--set-openai-key','--enable-chat']) ||
+        (in_array('--skip-cron',$flags,true) && in_array('--adopt-cron',$flags,true))) {
+        throw new RuntimeException('Usage: php scripts/deploy.php [--adopt] [--adopt-cron | --skip-cron] [--set-openai-key] [--enable-chat]');
+    }
+    deploySite($flags);
 } catch (Throwable $error) {
     fwrite(STDERR,"Deployment stopped: ".$error->getMessage()."\n");
     exit(1);

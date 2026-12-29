@@ -1,19 +1,7 @@
 <?php
 declare(strict_types=1);
 
-function chatKey(): string
-{
-    return getenv('OPENAI_API_KEY') ?: getenv('OPENAPI_KEY') ?: '';
-}
-
-function redactKey(string $text): string
-{
-    foreach (['OPENAI_API_KEY','OPENAPI_KEY'] as $var) {
-        $secret=getenv($var);
-        if ($secret!==false && $secret!=='') $text=str_replace($secret,'[redacted]',$text);
-    }
-    return $text;
-}
+require_once __DIR__.'/credentials.php';
 
 function chatInput(array $team,array $history,string $question,array $directory): array
 {

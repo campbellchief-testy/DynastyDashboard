@@ -1,6 +1,6 @@
 # Deploy Dynasty Dashboard on lukesplace.net
 
-Run these commands as the Plesk subscription user that also runs PHP-FPM. Use PHP 8.2+ with PDO SQLite, curl and SimpleXML in both CLI and FPM. If the system PHP differs, use the matching Plesk binary, for example `/opt/plesk/php/8.4/bin/php`. PHP needs access to the checkout and private folder under the vhost. Serve the site over HTTPS with index.php as a directory index.
+Run the deployer as root to manage system cron. Run data jobs as the PHP-FPM subscription user. Use PHP 8.2+ with PDO SQLite, curl and SimpleXML in both CLI and FPM. If the system PHP differs, use the matching Plesk binary, for example `/opt/plesk/php/8.4/bin/php`. PHP needs access to the checkout and private folder under the vhost. Serve the site over HTTPS with index.php as a directory index.
 
 On Linux under `/var/www/vhosts`, root deployments require the verified PHP-FPM pool account. Check the pool with `ps -eo user:40,args | grep '[p]hp-fpm: pool lukesplace.net'`. The file owner of `httpdocs` can be a different user. For the account observed on lukesplace.net, run the following in your root shell before deploying. Recheck the name after any hosting changes.
 
@@ -16,7 +16,7 @@ Place the checkout in `/var/www/vhosts/lukesplace.net/dashboard`. Run
 
 ```bash
 cd /var/www/vhosts/lukesplace.net/dashboard
-php scripts/deploy.php
+/opt/plesk/php/8.4/bin/php scripts/deploy.php
 ```
 
 The first interactive run asks for the Sleeper username, whether to enable the RSS catalogue and an admin password. It stores only the password hash. To customise first, copy app/config.example.json to the private config path below, use mode 0600 and supply an admin hash. The deployer leaves existing configuration in place.
@@ -29,10 +29,10 @@ The app is served at [lukesplace.net/dashboard/](https://lukesplace.net/dashboar
 
 ```bash
 cd /var/www/vhosts/lukesplace.net/dashboard
-git pull --ff-only && php scripts/deploy.php
+git pull --ff-only && /opt/plesk/php/8.4/bin/php scripts/deploy.php
 ```
 
-The script needs no root privileges. It validates the PHP files, creates any missing database tables, stages a versioned private copy of the web code and publishes fixed PHP entry points and static assets. It moves the previous public folder to private storage before switching directories. A short interruption is possible. If the final move fails it attempts to restore the previous folder. To revert code, check out a known good revision with the deployer and deploy again. Refresh PHP-FPM's opcode cache if your host disables timestamp checks.
+Only the root deployment updates system cron. It validates the PHP files, creates any missing database tables, stages a versioned private copy of the web code and publishes fixed PHP entry points and static assets. It moves the previous public folder to private storage before switching directories. A short interruption is possible. If the final move fails it attempts to restore the previous folder. To revert code, check out a known good revision with the deployer and deploy again. Refresh PHP-FPM's opcode cache if your host disables timestamp checks.
 
 ## Files and SQLite
 
@@ -42,6 +42,7 @@ All paths are relative to `/var/www/vhosts/lukesplace.net/`. The deployer derive
 |---|---|
 | `dashboard/` | Git checkout, CLI jobs, Python agents and generated data files |
 | `httpdocs/dashboard/` | Public entry points, CSS and JavaScript |
+| `private/dynasty-dashboard/openai.key` | Optional server-only OpenAI credential, mode 0600 |
 | `private/dynasty-dashboard/config.json` | Private setup and permissions |
 | `private/dynasty-dashboard/dashboard.sqlite` | Players, snapshots, news, pick history, jobs, login throttling, prediction cards, picks and results |
 | `private/dynasty-dashboard/releases/` | Private PHP releases and previous public folders |
@@ -57,7 +58,7 @@ export DASHBOARD_DATA_DIR=/var/www/vhosts/lukesplace.net/dashboard
 export DASHBOARD_OUTPUT_PATH="$DYNASTY_HOME/report.html"
 ```
 
-Keep OPENAI_API_KEY in a private service environment. Never put keys, the checkout, databases, backups or logs in httpdocs. For chat and scheduled analysis, follow the sections below. The public deployment does not run agents or install Python dependencies.
+Use the private key prompt below or a private service environment. Never put keys, the checkout, databases, backups or logs in httpdocs. For chat and scheduled analysis, follow the sections below. The public deployment does not run agents or install Python dependencies.
 
 ## Existing databases and backup
 
@@ -91,21 +92,38 @@ php app/run.php teams
 php app/run.php news
 ```
 
-Use this crontab as the subscription user. The worker handles Admin requests. The full job includes any configured paid analysis and weekly predictions.
+## Automatic cron setup
 
-```cron
-* * * * * cd /var/www/vhosts/lukesplace.net/dashboard && php -d memory_limit=512M app/run.php worker
-5,35 * * * * cd /var/www/vhosts/lukesplace.net/dashboard && php -d memory_limit=512M app/run.php news
-15 */4 * * * cd /var/www/vhosts/lukesplace.net/dashboard && php -d memory_limit=512M app/run.php all
-```
+On Linux under /var/www/vhosts, every successful root deployment creates or updates `/etc/cron.d/dynasty-dashboard` with the verified DASHBOARD_FPM_USER and the PHP binary that ran deployment. No duplicate entries are appended. An unchanged managed file is left alone. The cron service must be installed and running. Times follow the server timezone.
+
+| Job | Schedule |
+|---|---|
+| players | Daily at 03:20 |
+| teams | Hourly at minute 10 |
+| news | Every half hour at minutes 00 and 30 |
+| worker | Every two minutes, starting at minute 01 |
+
+If the file was previously created by hand, review it and supply `--adopt-cron` once to back it up privately in the cron directory and replace it. The flag applies to the whole dedicated file. Remove duplicate dashboard schedules from other crontabs or Plesk Scheduled Tasks. Use `--skip-cron` to leave the existing system schedule untouched. Direct non-root deployments only publish the site. A cron installation failure after publication returns an error and leaves the new site in place.
+
+The schedule does not automatically run paid model jobs. The worker can execute paid tasks queued in Admin. Logs go to the private data folder as players.log, teams.log, news.log and worker.log. Configure log rotation on the host.
 
 ## OpenAI and roster research
 
-Chat is off by default. Set `chat` to true and supply **OPENAI_API_KEY** through the PHP-FPM service's private environment. The pool can explicitly pass through `env[OPENAI_API_KEY] = $OPENAI_API_KEY` from its parent service. Restart the pool after changing it. OPENAPI_KEY is accepted as a fallback for chat. PHP does not parse the Python .env file. Never put secrets in public files, client JavaScript, URLs or forms. The browser submits questions to PHP. Only PHP sends the bearer header to OpenAI. Provider errors are hidden. The key is excluded from the model context. Both signed-in roles can use chat when enabled. Limit spending and access accordingly.
+For an existing installation, run this once from an interactive root SSH terminal after pulling the update.
+
+```bash
+cd /var/www/vhosts/lukesplace.net/dashboard
+export DASHBOARD_FPM_USER=lukesplace.net_yfmsvqyc02g
+/opt/plesk/php/8.4/bin/php scripts/deploy.php --set-openai-key --enable-chat
+```
+
+Paste the key only at the hidden prompt. It is saved outside the checkout and web root in private/dynasty-dashboard/openai.key and persists across redeployments. Repeat `--set-openai-key` to rotate it. The format check makes no network request. Omit `--enable-chat` to leave the existing chat setting unchanged. Set `chat` to false in config.json to disable chat. Both signed-in roles can use enabled chat and API charges apply.
+
+The private key file takes precedence over OPENAI_API_KEY and the legacy OPENAPI_KEY environment fallback. PHP passes OPENAI_API_KEY to the Python analysis and prediction processes. Direct Python commands outside the PHP runner still require their own provider environment. Keep keys out of shell arguments, cron, public files, source control and browser forms. The browser submits questions to PHP. Only PHP sends the bearer header to OpenAI for chat. Provider errors are hidden.
 
 Chat sends the selected roster, picks, value suggestions, matched news headlines, question and up to four recent exchanges to the [Responses API](https://developers.openai.com/api/docs/guides/text). Requests use store=false. History lives in the PHP session per league. Clear chat removes that league's history. Allow at least 60 seconds for PHP-FPM requests.
 
-For optional scheduled analysis, install the repository's Python requirements as described in SETUP.md. Set `analysis` to the absolute path of the virtual environment's Python interpreter. Set the existing AI provider variables for the worker. The Python agent still needs its own provider credentials. The worker overrides DASHBOARD_OUTPUT_PATH to write private report.html. The Analysis link serves a sandboxed copy with scripts disabled. Use the dashboard navigation for the bundled calculator and Predictions. The Python pipeline can incur model charges and still uses its existing contract, ranking and trade data integrations. The PHP app and news import can run independently.
+For optional scheduled analysis, install the repository's Python requirements as described in SETUP.md. Set `analysis` to the absolute path of the virtual environment's Python interpreter. Set additional provider variables for the worker if using a different AI provider. The worker overrides DASHBOARD_OUTPUT_PATH to write private report.html. The Analysis link serves a sandboxed copy with scripts disabled. Use the dashboard navigation for the bundled calculator and Predictions. The Python pipeline can incur model charges and still uses its existing contract, ranking and trade data integrations. The PHP app and news import can run independently.
 
 The trade values job runs the existing RosterAudit agent and refreshes player_directory.json, including labelled FantasyPros estimates. The app hides directories older than 14 days. Run values before analysis for the freshest prices. The analysis job builds the shortlist before launching Python. It tries a value refresh if the directory is missing or expired. The Python model may use cached analysis for unchanged inputs.
 

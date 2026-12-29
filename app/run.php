@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 if (PHP_SAPI!=='cli') exit;
 require __DIR__.'/core.php';
+require __DIR__.'/credentials.php';
 require __DIR__.'/sleeper.php';
 require __DIR__.'/news.php';
 
@@ -27,7 +28,7 @@ function analysis(bool $values=false): string
     $proc=proc_open([config()['analysis'],...$command],[
         ['file','/dev/null','r'],['file',"$home/analysis.log",'a'],['redirect',1]],
         $pipes,dirname(__DIR__),['DYNASTY_HOME'=>$home,'PREDICTIONS_PHP_BINARY'=>PHP_BINARY,'SLEEPER_USERNAME'=>config()['username'],
-            'DASHBOARD_OUTPUT_PATH'=>"$home/report.html"]+getenv());
+            'DASHBOARD_OUTPUT_PATH'=>"$home/report.html"]+agentEnvironment(!$values));
     if (!is_resource($proc) || proc_close($proc)!==0) throw new RuntimeException('See private analysis.log');
     return $values ? 'Trade values refreshed' : 'Analysis generated';
 }
@@ -47,7 +48,7 @@ function weeklyPredictions(): string
     $command=[$config['analysis'],'-m','dynasty_dashboard.predictions_generate_markets',
         '--username',$config['username'],'--season',$season,'--week',(string)$week,'--all-leagues'];
     $proc=proc_open($command,[['file','/dev/null','r'],['file',"$home/predictions.log",'a'],['redirect',1]],
-        $pipes,dirname(__DIR__),['DYNASTY_HOME'=>$home,'PREDICTIONS_PHP_BINARY'=>PHP_BINARY]+getenv());
+        $pipes,dirname(__DIR__),['DYNASTY_HOME'=>$home,'PREDICTIONS_PHP_BINARY'=>PHP_BINARY]+agentEnvironment(true));
     if (!is_resource($proc) || proc_close($proc)!==0) throw new RuntimeException('Check private predictions.log');
     return "Published $season week $week";
 }
