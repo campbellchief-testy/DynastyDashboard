@@ -1,13 +1,7 @@
 name: Scraper Smoke Test
 
-# Live network check against Rotowire/NFL.com/CBS Sports/Parse Bot — kept out
-# of tests.yml (which runs on every push/PR against mocked data only) so a
-# flaky third-party site doesn't block merges. Runs weekly instead, so
-# selector/API drift shows up as a failed Actions run instead of health.json
-# being the first place anyone notices.
+# Run locally by default. Hosted runs require explicit dispatch.
 on:
-  schedule:
-    - cron: "0 13 * * 1"  # Mondays 13:00 UTC
   workflow_dispatch: {}
 
 jobs:

@@ -2,8 +2,6 @@
 
 For the PHP dashboard, Predictions and shared SQLite database, see the [Plesk deployment guide](app/README.md). From the dashboard checkout, run `php scripts/deploy.php` after pulling updates. The instructions below describe the original Python pipeline and standalone deployments.
 
-[![Tests](https://github.com/lukecampbell-cf/DynastyDashboard/actions/workflows/tests.yml/badge.svg)](https://github.com/lukecampbell-cf/DynastyDashboard/actions/workflows/tests.yml)
-
 An automated pipeline that pulls your Sleeper fantasy football rosters, cross-references
 player news from six sites, layers in FantasyPros consensus rankings and RosterAudit
 dynasty trade value, runs signal-bearing league changes through the configured AI

@@ -12,8 +12,6 @@ the mocked unit tests. Run manually with:
 
     python scripts/scraper_smoke_test.py
 
-or on the weekly cron in .github/workflows/scraper-smoke.yml.
-
 Exit code is 0 only if every source that's expected to work in this
 environment returned at least one item. Parse Bot-backed sources
 (fantasypros_news, fantasypros_injuries, espn) are skipped rather than
