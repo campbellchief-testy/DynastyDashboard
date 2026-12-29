@@ -50,6 +50,7 @@ function leagueBoard(array $league,array $rosters,array $state,int $mine,callabl
     usort($rows,fn($a,$b)=>[$b['pct'],$b['pf']]<=>[$a['pct'],$a['pf']]);
     $split=(int)($settings['divisions']??0)>1 || count(array_unique(array_column($rows,'div')))>1;
     $summary='';
+    $standing=[];
     $overall=0;
     $previous=null;
     foreach ($rows as $i=>$row) {
@@ -63,7 +64,11 @@ function leagueBoard(array $league,array $rosters,array $state,int $mine,callabl
         $last=end($prior);
         $rank=$last && $last['overall']===$overall ? $last['rank'] : count($prior)+1;
         $groups[$d]['rows'][]=$row+compact('overall','rank');
-        if ($row['id']===$mine) $summary=($split?"$division #$rank · ":'')."League #$overall of ".count($rows);
+        if ($row['id']===$mine) {
+            $standing=['division'=>$split?$division:null,'rank'=>$split && $d?$rank:null,
+                'overall'=>$overall,'size'=>count($rows)];
+            $summary=($split?"$division #$rank · ":'')."League #$overall of ".count($rows);
+        }
     }
     ksort($groups);
     $regular=($state['season_type']??'')==='regular';
@@ -72,6 +77,9 @@ function leagueBoard(array $league,array $rosters,array $state,int $mine,callabl
     $done=($league['status']??'')==='complete';
     $playoffs=($league['status']??'')==='post_season' || ($start>0 && $week>=$start && !empty($settings['playoff_teams']));
     $fixtures=$bracket=$stages=[];
+    $fixture=null;
+    $status=$done?'Season complete':($playoffs?'Round pending':'Regular season');
+    $finish=null;
     $next=$done?'Season complete':'Awaiting matchup';
     $clock=$regular ? ($week?"NFL Week $week":'NFL week pending') : 'NFL postseason';
     if ($playoffs || $done) {
@@ -92,6 +100,10 @@ function leagueBoard(array $league,array $rosters,array $state,int $mine,callabl
                     'mine'=>in_array($mine,[$a,$b]),'result'=>$winner?'Won by '.($names[$winner]??$winner):''];
                 if (!$winner && $a && $b) $stages[$a][$b]=$stages[$b][$a]=$stage;
                 if ($stage==='Championship' && $winner) $next='Champion · '.($names[$winner]??$winner);
+                if ($winner && in_array($mine,[$a,$b]) && $key==='winners_bracket' && !empty($g['p'])) {
+                    $place=(int)$g['p']+($winner==$mine?0:1);
+                    $finish=match ($place) {1=>'Champion',2=>'Runner-up',default=>"Finished #$place"};
+                }
             }
         }
     }
@@ -116,11 +128,17 @@ function leagueBoard(array $league,array $rosters,array $state,int $mine,callabl
                     ? sprintf('%.2f – %.2f',$points($pair[0]),$points($pair[1])):'';
                 if ($result==='0.00 – 0.00') $result='';
                 $fixtures[]=['title'=>$title,'a'=>$names[$a],'b'=>$names[$b],'mine'=>$ours,'result'=>$result];
-                if ($ours && ($wk===$week || $next==='Awaiting matchup')) $next="$title vs ".$names[$a==$mine?$b:$a];
+                if ($ours && !$fixture && !$finish) {
+                    $opponent=$names[$a==$mine?$b:$a];
+                    $fixture=['week'=>$wk,'opponent'=>$opponent];
+                    $status=$playoffs && !isset($stages[$a][$b])?'Round pending':$stage;
+                    $next="$title vs $opponent";
+                }
             }
         }
     }
     if ($playoffs && $next==='Awaiting matchup') $next='Playoffs · Awaiting confirmed matchup';
     $spots=(int)($settings['playoff_teams']??0);
-    return compact('clock','groups','summary','fixtures','bracket','next','spots');
+    $status=$finish??$status;
+    return compact('standing','status','fixture','clock','groups','summary','fixtures','bracket','next','spots');
 }

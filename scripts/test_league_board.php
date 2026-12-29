@@ -26,6 +26,8 @@ $get=fn($path)=>match($path) {
 };
 foreach ([['season_type'=>'regular','week'=>17],['season_type'=>'post','week'=>1]] as $state) {
     $b=leagueBoard($league,$rows,$state,1,$get);
+    verifyBoard($b['standing']===['division'=>'Eastern','rank'=>2,'overall'=>4,'size'=>4]);
+    verifyBoard($b['status']==='Championship' && $b['fixture']===['week'=>17,'opponent'=>'West']);
     verifyBoard($b['summary']==='Eastern #2 · League #4 of 4');
     verifyBoard(count($b['groups'])===2 && $b['groups'][2]['name']==='Western');
     verifyBoard($b['next']==='Week 17 · Championship vs West' && count($b['fixtures'])===1);
@@ -34,6 +36,13 @@ foreach ([['season_type'=>'regular','week'=>17],['season_type'=>'post','week'=>1
 }
 $waiting=leagueBoard($league,$rows,['season_type'=>'regular','week'=>16],1,$get);
 verifyBoard(!$waiting['fixtures'] && str_contains($waiting['next'],'Awaiting'));
+verifyBoard($waiting['status']==='Round pending' && $waiting['fixture']===null);
+$flat=leagueBoard(['league_id'=>'11'],array_map(function($row){
+    unset($row['settings']['division']);
+    return $row;
+},$rows),['season_type'=>'regular','week'=>16],1,$get);
+verifyBoard($flat['standing']['division']===null && $flat['standing']['rank']===null);
+verifyBoard($flat['status']==='Regular season' && $flat['fixture']['week']===17);
 $league['status']='complete';
 verifyBoard(leagueBoard($league,$rows,$state,1,$get)['fixtures']===[]);
 echo "League board tests passed.\n";

@@ -84,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 if (password_verify($_POST['password'],$cfg[$key]??'')) {
                     session_regenerate_id(true);
                     $_SESSION=['active'=>time(),'role'=>$key,'csrf'=>bin2hex(random_bytes(32))];
-                    home();
+                    home('?overview');
                 }
             }
             query('INSERT INTO failures VALUES(?,?)',[$ip,time()]);
@@ -103,12 +103,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 ?>
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Team dashboard · Dynasty HQ</title>
+<title><?=isset($_GET['overview'])?'League overview':'Team dashboard'?> · Dynasty HQ</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
 <link rel="stylesheet" href="<?=defined('DASHBOARD_MOUNT')?'predictions/assets/predictions.css':'?theme'?>">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <body><header class="site-header"><div class="header-inner"><a class="header-brand" href="./"><span class="brand-title">Dynasty <span>HQ</span></span><span class="brand-sub">Team dashboard</span></a><nav class="header-meta">
-<?php if ($role): ?><a href="./">Teams</a>
+<?php if ($role): ?><a href="?overview" <?=isset($_GET['overview'])?'aria-current="page"':''?>>Overview</a><a href="./">Teams</a>
 <?php if (defined('DASHBOARD_MOUNT')): ?><a href="trade_calculator.php<?=isset($_GET['team']) && is_string($_GET['team']) && ctype_digit($_GET['team'])?'?team='.$_GET['team']:''?>">Trade calculator</a><a href="predictions/">Predictions</a><?php endif ?>
 <?php if (is_file($report)): ?><a href="?report">Analysis</a><?php endif ?>
 <?php if ($role==='admin'): ?><a href="?admin">Admin</a><?php endif ?>
@@ -144,6 +144,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <div class="row"><span><?=gmdate('M j H:i',$job['created'])?></span><strong><?=h($job['task'])?></strong>
 <b><?=h($job['state'])?></b><?=h($job['detail'])?></div>
 <?php endforeach ?>
+<?php elseif (isset($_GET['overview'])): require dirname(__DIR__).'/overview.php'; ?>
 <?php else:
 $data=snapshot('teams');
 $teams=$data['teams']??[];

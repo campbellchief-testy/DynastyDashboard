@@ -25,6 +25,8 @@ If the destination already contains a static site or separately installed tools,
 
 The app is served at [lukesplace.net/dashboard/](https://lukesplace.net/dashboard/). Sign in and check Admin, Predictions and Trade calculator. All three require the dashboard login. Predictions uses the same configured Sleeper username or numeric ID and session. Only admins can submit picks. The standalone Predictions login still uses authorised_users.json.
 
+After sign-in, Overview lists all synced leagues with a combined record and links to team dashboards. Division and overall leads include ties. Playoff status follows published matchups and brackets. The first Teams and picks refresh after upgrading fills the new columns. The hourly teams job keeps them current.
+
 ## After each update
 
 ```bash

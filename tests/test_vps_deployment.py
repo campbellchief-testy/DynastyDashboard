@@ -58,6 +58,29 @@ class DeploymentTest(unittest.TestCase):
             self.assertFalse(list(public.rglob("*.sqlite*")))
             self.assertFalse(list(public.rglob("*.json")))
             db = private / "dashboard.sqlite"
+            # Exercise the deployed route, including authentication and an older snapshot.
+            overview = """$_SERVER['REQUEST_METHOD']='GET'; $_GET['overview']='';
+                require '../httpdocs/dashboard/index.php';"""
+            self.assertIn("Welcome back", php("-r", overview))
+            board = {"standing":{"division":"Eastern", "rank":1,"overall":2,"size":10},
+                     "fixture":{"week":17,"opponent":"A < B"},"status":"Third place"}
+            teams = {str(i):{"name":f"League {i}","record":"8–5–1","rules":"Dynasty · PPR",
+                             "format":"sf","leagueBoard":board} for i in range(1,18)}
+            signed = """session_name('dynasty'); session_start();
+                $_SESSION=['role'=>'viewer','active'=>time()]; session_write_close();""" + overview
+            with closing(sqlite3.connect(db)) as con:
+                def render():
+                    con.execute("INSERT OR REPLACE INTO snapshots VALUES('teams',?,1)",
+                                (json.dumps({"teams":teams,"year":2026,"off":False}),))
+                    con.commit()
+                    return php("-r", signed)
+                html = render()
+                self.assertEqual(html.count('scope="row"'),17)
+                for expected in ['Eastern #1','#2 of 10','136–85–17','Third place','W17 vs A &lt; B','?team=17']:
+                    self.assertIn(expected,html)
+                self.assertNotIn(secret,html)
+                del teams["1"]["leagueBoard"]
+                self.assertIn("Refresh Teams and picks",render())
             legacy = root / "old.sqlite"
             php("-r", 'require "web/predictions/includes/database.php"; predictions_database("../old.sqlite");')
             with closing(sqlite3.connect(legacy)) as old:

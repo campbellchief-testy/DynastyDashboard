@@ -200,7 +200,7 @@ function deploySite(array $flags): void
         $routes["predictions/$page.php"]="web/predictions/$page.php";
     }
     $files=['app/credentials.php','app/core.php','app/roster.php','app/chat.php','app/session.php','app/site.php',
-        'app/feeds.json','app/panels.php','web/includes/trade_calculator_data.php','web/trade_calculator_lib.php'];
+        'app/feeds.json','app/panels.php','app/overview.php','web/includes/trade_calculator_data.php','web/trade_calculator_lib.php'];
     foreach (['authorised_users','bootstrap','cards','csrf','database','json','predictions','projection',
               'projection_config','results_data','sleeper'] as $lib) {
         $files[]="web/predictions/includes/$lib.php";
