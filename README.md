@@ -3,16 +3,14 @@
 For the PHP dashboard, Predictions and shared SQLite database, see the [Plesk deployment guide](app/README.md). From the dashboard checkout, run `php scripts/deploy.php` after pulling updates. The instructions below describe the original Python pipeline and standalone deployments.
 
 An automated pipeline that pulls your Sleeper fantasy football rosters, cross-references
-player news from six sites, layers in FantasyPros consensus rankings and RosterAudit
+player news from approved feeds, layers in FantasyPros consensus rankings and RosterAudit
 dynasty trade value, runs signal-bearing league changes through the configured AI
 provider, and renders the result as a static HTML dashboard.
 
 For install/deploy/cron instructions, see [SETUP.md](SETUP.md). This file covers what
 the pipeline does and how the pieces fit together.
 
-Contract lookups, three of the six news sources, and dynasty trade values all depend on
-a single paid third-party API (Parse Bot) — see [SETUP.md's Prerequisites](SETUP.md#prerequisites)
-for exactly how the pipeline degrades if it's unavailable or its pricing changes.
+Contracts and dynasty values use public data without API keys. AI analysis may incur provider charges.
 
 ---
 
@@ -22,7 +20,7 @@ for exactly how the pipeline degrades if it's unavailable or its pricing changes
 dynasty_dashboard.orchestrator
   │
   ├─ 1. sleeper_agent          → rosters + FantasyPros/RosterAudit values
-  ├─ 2. contract_agent         → Spotrac contract terms
+  ├─ 2. contract_agent         → nflverse contract terms
   ├─ 3. news_agent             → injury/trade/depth-chart news
   ├─ 4. league_reasoning_agent → batched analysis + deterministic stable verdicts
   └─ 5. dashboard_agent        → renders + writes index.html
@@ -36,9 +34,7 @@ without them.
 Player retrieval is deliberately split across steps 1 and 2, each with its own cache
 lifetime, so the pipeline doesn't re-hit either upstream site more than it needs to:
 step 1 refreshes a player's Sleeper bio details (name, team, age, draft year, etc.)
-only when missing or over 2 weeks old; step 2 refreshes that same player's Spotrac
-contract only when missing or over 4 weeks old. Contract terms move far less often
-than rosters do, hence the longer window.
+only when missing or over 2 weeks old. Step 2 checks active contracts weekly.
 
 Run it with:
 ```bash
@@ -126,16 +122,11 @@ entry's freshness. This also means a bad automatic name match can be manually
 corrected by editing this file directly, and the fix sticks.
 
 This file is safe to delete — it will simply rebuild itself (with a burst of name
-matching, and Spotrac contract re-lookups) on the next run.
+matching, and nflverse contract re-lookups) on the next run.
 
 ### `trade_values.json` — weekly RosterAudit dynasty market values
 
-Fetched by `dynasty_dashboard/trade_value_agent.py`, called from within `sleeper_agent.run()` (it isn't
-its own orchestrator step, the same way the FantasyPros fetch above isn't). Pulls
-RosterAudit's `get_dynasty_rankings` endpoint on the ["rosteraudit.com API"](https://parse.bot/marketplace/0df80132-239a-4553-97df-7b36fed4d070/rosteraudit-com-api)
-listing on Parse Bot (same `PARSE_BOT_API` key as the other Parse Bot calls), paginating
-through every player and future draft pick in the ranking, for both Superflex and 1QB
-value formats.
+The trade agent pages through [Roster Audit’s public rankings](https://rosteraudit.com/developers/) for both Superflex and 1QB. An incomplete page discards that format’s partial download and keeps its last valid cache.
 
 RosterAudit's ranking usefully blends real players and future draft picks into one
 value-ordered list (e.g. "2027 Early 1st", "2027 Mid 1st", ...), so rather than
@@ -148,7 +139,7 @@ rather than a per-player bio cache):
 ```json
 {
   "fetched_at": "2026-08-09T12:45:56Z",
-  "source": "rosteraudit.com dynasty rankings (via Parse Bot)",
+  "source": "RosterAudit.com",
   "degraded_formats": [],
   "formats": {
     "sf": {
@@ -258,107 +249,11 @@ calculator's player pool.
 
 ## 2. Contract Agent (`dynasty_dashboard/contract_agent.py`)
 
-Looks up each roster player's real-world NFL contract on Spotrac and writes the result
-into the `contract` key of that player's entry in `player_cache.json`, alongside the
-bio data from step 1. Spotrac has no official API of its own, so this calls the
-[spotrac.com API](https://parse.bot/marketplace/7994a459-31cd-4d12-a28b-5c053246f105/spotrac-com-api)
-on [Parse Bot](https://parse.bot) — a hosted wrapper that does the scraping and hands
-back structured JSON — authenticated with a Parse Bot API key (`PARSE_BOT_API` in
-`.env`).
-
-For each player (skipping `DEF` — team defenses have no personal contract):
-
-- **Searches** Parse Bot's `search_players` endpoint, which returns candidates across
-  every sport Spotrac covers, not just NFL.
-- **Disambiguates** by normalised name; if more than one candidate shares a name (e.g.
-  an unrelated MLB player), the Sleeper position must also map onto the Spotrac
-  position label to confirm the match. Spotrac's search doesn't always label
-  well-known players with a position (even the real Patrick Mahomes comes back
-  unlabelled), so an unlabelled same-name candidate still gets tried — but only
-  accepted once its contract data itself is confirmed as an NFL contract, not
-  another capped sport's. If nothing can be confirmed, the lookup is left unresolved
-  rather than guessed.
-- **Fetches the player's contract** via `get_player_contract` and pulls the handful of
-  facts Spotrac's own "(CURRENT)" deal table exposes cleanly: the deal's year span and
-  type (extension/rookie/renegotiation/etc.), and the current league year's cap hit
-  and cap percentage. The API returns full year-by-year tables (cap hit, cash, dead
-  cap, earnings history) rather than a single clean summary sentence, so total value
-  and guaranteed-money figures aren't fabricated from that data — only what's directly
-  labelled is reported.
-
-Cached **4 weeks** per player — much longer than the Sleeper bio cache, since contract
-terms change far less often than rosters or rankings do. A miss (no confident Spotrac
-match, e.g. a very deep stash) is cached too, so it isn't re-queried every run — it's
-simply retried after the same 4-week window in case the player gets a Spotrac page
-later.
-
-This contract data feeds `dynasty_dashboard/league_reasoning_agent.py`'s `contract_note`: when a verified match
-exists, the configured model receives those actual terms rather than relying on
-best-effort guess; when it doesn't, the prompt falls back to the previous
-general-knowledge hedge.
-
----
+The agent joins active [Over The Cap contracts via nflverse](https://nflreadr.nflverse.com/reference/load_contracts.html) to [DynastyProcess player IDs](https://github.com/dynastyprocess/data) by GSIS ID. It skips ambiguous mappings and conflicting active deals. Each roster player’s result is cached for a week, including misses. Notes include the signing year, deal length and reported total when available. Signing year alone cannot establish when an extension starts or expires.
 
 ## 3. News Agent (`dynasty_dashboard/news_agent.py`)
 
-Pulls player news from six sources and cross-references them by name:
-The concurrency, aggregation, and roster enrichment stay in `news_agent.py`; source-specific
-HTTP and HTML adapters live in `news_sources.py`, where only expected transport, JSON, and
-parsing failures are degraded to per-source health errors.
-
-| Source | What it covers |
-|---|---|
-| Rotowire | Player news updates with analyst commentary |
-| FantasyPros news | Player transaction/news feed, via the Parse Bot API |
-| FantasyPros injuries | Structured weekly injury designations (PUP/IR/Q/D/O), via the Parse Bot API |
-| ESPN NFL | General league news, via the Parse Bot API |
-| NFL.com | General league news |
-| CBS Sports NFL | General league news |
-
-Rotowire extracts a clean player name from a dedicated `.news-update__player-link`
-element (a prior, over-broad `[class*='player']` fallback selector used to match the
-whole name+headline wrapper instead, e.g. "Josh DownsNursing groin injury" — fixed).
-
-ESPN's own site returns an empty 202 "bot challenge" response to scraping, so its feed
-goes through the [espn.com scraper](https://parse.bot/scrapers/1682503b-990a-4f2a-b44a-c95c30c1d08f)
-on Parse Bot instead (`get_news`, authenticated with `PARSE_BOT_API`, shared by every
-Parse Bot call in this file) — this also replaced what used to be *two* separate ESPN
-HTML scrapers (a general news feed and a dedicated injuries table), since Parse Bot's
-single `get_news` call already tags every article with the players and teams it's
-about via its `categories` list. An article naming several players (e.g. a
-training-camp roundup) is emitted as one news item per player.
-
-FantasyPros' own `/nfl/news/` page had also drifted from the HTML selectors here (they
-were silently returning zero items), so its news feed now goes through the
-[fantasypros.com scraper](https://parse.bot/scrapers/6f2ca995-75cd-4151-ae78-ea03c18f8012)'s
-`get_player_news` endpoint too. Its headlines read like transaction-wire copy ("Jared
-Bartlett waived by Jaguars") with no delimiter, so player names are pulled with a
-regex matching the leading capitalised-name run before the lowercase verb, rather than
-the `:` split the general-news sources use.
-
-That same FantasyPros scraper also exposes `get_injuries` — a structured, per-player
-injury/practice-designation table the old scraper never had an equivalent for. It's
-keyed by NFL week and season year rather than scraped live, so `get_current_nfl_week()`
-first calls the [nfl.com API](https://parse.bot/marketplace/f5dc4749-3bbe-416c-be21-c1b189dd6f00/nfl-com-api)'s
-`get_current_week` (also via Parse Bot) to resolve those. FantasyPros' own off-season
-default (`week="draft"`) returns only a handful of stale "retired" entries even
-mid-preseason, so outside the regular season this requests week 1 instead — PUP/IR
-designations set during camp carry forward into it, which is what's actually current.
-
-The two remaining general-news sources (NFL.com, CBS Sports) still parse headlines
-that aren't consistently player-scoped, so name extraction there stays best-effort
-(split on `:`) and often produces no name, or occasionally a non-player fragment (a
-show/column name, a partial clause) rather than a real player — useful for
-injury/trade signal, not reliable for exact per-player matching. Unlike the sources
-above, this hasn't been fixed, since there's no single clean delimiter to key off for
-either site.
-
-`cross_reference()` groups all items by normalised player name and flags injury-related
-keywords. `match_to_roster()` (called by the orchestrator before the reasoning step)
-attaches each player's matched news items, source count, and injury flag onto their
-Sleeper roster entry.
-
----
+With DYNASTY_HOME set, the Python pipeline reads only the approved local news snapshot through app/roster_news.php. See the [VPS guide](app/README.md) for RSS and MCP permissions. Standalone runs use the legacy RotoWire, NFL.com and CBS Sports adapters. News is matched to normalised player names and enriched with source counts and injury flags.
 
 ## 4. League Reasoning Agent (`dynasty_dashboard/league_reasoning_agent.py`)
 
@@ -484,7 +379,7 @@ part of the unit suite" convention on the Python side).
 | `/tmp/sleeper_players_cache.json` | Full Sleeper NFL player DB (~5MB) | 24h |
 | `/tmp/fantasypros_rankings_{format}.json` | FantasyPros ranks for one format | 24h |
 | `player_cache.json` (project root) | Per-player bio/id details (name, team, age, draft year, FantasyPros id) | 2 weeks per player |
-| `player_cache.json` → `.<id>.contract` | Spotrac contract terms per player | 4 weeks per player |
+| `player_cache.json` → `.<id>.contract` | nflverse contract terms per player | 1 week per player |
 | `trade_values.json` (project root) | RosterAudit dynasty trade values + pick tier chart, sf & 1qb (each format refreshed/preserved independently) | 1 week per format |
 | `player_directory.json` (project root) | Every fantasy-relevant NFL player + trade value (sf & 1qb), for trade_calculator.php | 1 week |
 | `player_store.json` (project root) | Canonical player facts, keyed by Sleeper player ID | rewritten after each reasoning run |
@@ -513,8 +408,8 @@ could otherwise briefly serve a half-written page.
 - **`last_success_at`** — only advances on an actual success, so a run of failures doesn't
   erase how long it's actually been since the dashboard last updated.
 - **`steps`** — per-step ok/error, plus a `sources` breakdown under `news` (one entry per
-  scraper — Rotowire, FantasyPros news/injuries, ESPN, NFL.com, CBS Sports — each with its
-  own `ok`/`error`/`items` count). A single "news step failed" flag hides which of six
+  source, each with its
+  own `ok`/`error`/`items` count). A single "news step failed" flag hides which of the
   independent sources is actually broken; this doesn't.
 - **`stale_caches`** — `player_cache.json`, `trade_values.json`, `player_directory.json`,
   and `league_analysis_cache.json` checked against their freshness windows (mirroring

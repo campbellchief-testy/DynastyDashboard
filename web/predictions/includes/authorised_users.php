@@ -16,7 +16,7 @@ function predictions_find_authorised_user(string $username, ?string $dataDirecto
         return null;
     }
 
-    $directory = $dataDirectory ?? predictions_data_directory();
+    $directory = $dataDirectory ?? (getenv('DASHBOARD_AUTH_DIR') ?: predictions_data_directory());
     $config = predictions_load_json($directory . '/authorised_users.json');
     if ($config === null) {
         return null;

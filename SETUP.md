@@ -6,16 +6,7 @@ For the combined PHP site on lukesplace.net, use the [Plesk deployment guide](ap
 - Python 3.11+
 - Nginx serving your-domain.com with web root at /var/www/sites/your-domain.com/httpdocs/
 - An Anthropic or OpenAI API key for league analysis
-- A Parse Bot API key (PARSE_BOT_API) — a paid, metered third-party API (see
-  [parse.bot](https://parse.bot) for current pricing) that powers the Contract Agent's
-  Spotrac lookup, three of the News Agent's six sources (ESPN, FantasyPros news,
-  FantasyPros injuries), and the Trade Value Agent's RosterAudit rankings. Optional and
-  non-fatal everywhere it's used: missing key, an outage, or a rate/credit limit hit
-  makes that one call site degrade on its own rather than stop the run — Contract Agent
-  falls back to no verified contract data (Claude hedges from general knowledge
-  instead), News Agent just runs with fewer of its six sources, and Trade Value Agent
-  falls back to its last successfully cached file. A Parse Bot outage or pricing change
-  never stops the pipeline from producing a dashboard, only from enriching it as fully.
+- Outbound HTTPS for public Roster Audit rankings, nflverse contracts and DynastyProcess ID data. These feeds require no key.
 
 ---
 
@@ -48,7 +39,6 @@ cp .env.example .env
 nano .env
 # Set AI_PROVIDER=openai (default) or AI_PROVIDER=anthropic
 # Set OPENAI_API_KEY=... or ANTHROPIC_API_KEY=...
-# Set PARSE_BOT_API=your-parse-bot-api-key
 # Set SLEEPER_USERNAME=your-sleeper-username
 # Set DASHBOARD_OUTPUT_PATH=/var/www/vhosts/your-domain.com/httpdocs/dashboard/index.html
 chmod 600 .env   # restrict read access
@@ -311,13 +301,13 @@ Anthropic-only compatibility fallback.
 
 **News scraping returns 0 items**
 → Sites may have changed structure. Check pipeline.log for specific errors. The reasoning agent will still run with Sleeper data alone.
-→ Or run `python -m dynasty_dashboard.health_agent` — it'll name exactly which of the six news sources is failing and why, instead of one blanket "news step" status.
+→ Or run `python -m dynasty_dashboard.health_agent` — it'll name exactly which of the news sources is failing and why, instead of one blanket "news step" status.
 
 **Not sure if the pipeline is actually healthy**
 → Run `python -m dynasty_dashboard.health_agent` for a summary: last run status, per-step errors, per-news-source errors, and which caches have gone stale. `health.json` is rewritten every run (success or failure) so it never reflects a status older than your last cron tick.
 
-**Contract lookups or ESPN news all come back empty**
-→ Check PARSE_BOT_API is set in .env and hasn't hit its Parse Bot rate/credit limit (check pipeline.log for 401/429 responses from api.parse.bot).
+**Missing contracts or trade values**
+Check the pipeline log for network errors or an incomplete feed. A contract requires a unique ID match and an active deal.
 
 **"Explore Trade" link opens the calculator with Side A empty**
 → The deployed `trade_calculator.php` predates the deep-link feature. View source on

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 ini_set('display_errors','0');
-require dirname(__DIR__).'/core.php';
+require_once dirname(__DIR__).'/core.php';
 require dirname(__DIR__).'/roster.php';
 require dirname(__DIR__).'/chat.php';
 header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
@@ -98,6 +98,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <p>Jobs run on the next worker tick. Reload to check progress. Times in UTC.</p>
 <form class="actions" method="post"><?=token()?><?php foreach (tasks() as $task=>$title): ?>
 <button name="task" value="<?=h($task)?>"><?=h($title)?></button><?php endforeach ?></form>
+<h2>Python agents</h2>
+<p>Environment <?=empty($cfg['analysis'])?'not configured':'configured'?> · Scheduled runs <?=empty($cfg['agent_schedule'])?'off':'every four hours'?> · OpenAI key <?=chatKey()!==''?'configured':'missing'?></p>
+<?php if (empty($cfg['predictions'])): ?><p>Weekly predictions are paused. Set the season, week and lock time in private configuration.</p><?php endif ?>
 <?php if (!empty($cfg['predictions'])): ?>
 <h2>Prediction window</h2>
 <p><?=h($cfg['predictions']['season']??'')?> · Week <?=h($cfg['predictions']['week']??'')?> · Lock <?=h($cfg['predictions']['lock_at']??'unset')?> · <?=count(predictionNews())?> players with eligible reports across the NFL</p>
@@ -178,4 +181,4 @@ foreach ($news['items']??[] as $item) {
 <?php foreach (array_slice($feed,0,10) as $item): ?>
 <a class="story" href="<?=h($item['url'])?>"><small><?=h($item['source'])?> · <?=h(storyAge($item))?></small><?=h($item['headline'])?> ↗</a>
 <?php endforeach; endforeach ?></aside></div>
-<?php endif; endif ?></main></body></html>
+<?php endif; endif ?></main><footer class="site-footer">Values by <a href="https://rosteraudit.com">RosterAudit.com</a></footer></body></html>

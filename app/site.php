@@ -10,7 +10,9 @@ define('DASHBOARD_MOUNT','/dashboard/');
 $private=dirname(__DIR__,3);
 $checkout=dirname($private,2).'/dashboard';
 putenv('DYNASTY_HOME='.$private);
-putenv('DASHBOARD_DATA_DIR='.$checkout);
+require_once __DIR__.'/core.php';
+putenv('DASHBOARD_DATA_DIR='.(config()['agent_data']??$checkout));
+putenv('DASHBOARD_AUTH_DIR='.$checkout);
 putenv('PREDICTIONS_DB_PATH='.$private.'/dashboard.sqlite');
 
 if ($route==='index.php') {

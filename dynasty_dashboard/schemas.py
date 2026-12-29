@@ -16,13 +16,11 @@ from typing import Optional, TypedDict
 # ── Contract (contract_agent.py) ─────────────────────────────────────────
 
 class ContractInfo(TypedDict, total=False):
-    """A resolve_contract() result, also stored at player_cache[pid]["contract"].
-    Only "found" and "contract_updated_at" are guaranteed present — every
-    other key is populated only on a successful ("(CURRENT)" deal found) lookup."""
+    """Active deal summary or a dated miss from the contract index."""
     found: bool
     contract_updated_at: str
-    spotrac_id: str
-    spotrac_url: str
+    source: str
+    otc_id: str
     contract_span: Optional[str]
     contract_type: Optional[str]
     current_year: Optional[str]

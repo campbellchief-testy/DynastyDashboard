@@ -219,14 +219,20 @@ def run(args: argparse.Namespace, *, client: SleeperClient | None = None,
         snapshot_builder: Callable[..., dict] = build_snapshot,
         publisher: Callable[..., tuple[dict, Path, str]] = publish_one) -> list[tuple[str, Path]]:
     data_dir = Path(os.environ.get("DASHBOARD_DATA_DIR", ROOT)).resolve()
-    username = authorised_username(data_dir, args.username)  # Must precede every Sleeper request.
+    username = authorised_username(Path(os.getenv("DASHBOARD_AUTH_DIR") or data_dir), args.username)  # Must precede every Sleeper request.
     client = client or SleeperClient()
     requested = None if args.all_leagues else args.league_id
     user_id, leagues = resolve_inputs(username, args.season, requested, client)
     # Load both canonical inputs before roster API calls/generation.
     _load_object(data_dir / "player_directory.json", "player_directory.json")
     _load_object(data_dir / "player_cache.json", "player_cache.json")
-    sleeper_players = client.get("players/nfl")
+    if os.getenv("DYNASTY_HOME") and isinstance(client, SleeperClient):
+        from .sleeper_agent import get_nfl_players
+        sleeper_players = get_nfl_players()
+        if not sleeper_players:
+            raise GenerationError("Sleeper player data was unavailable")
+    else:
+        sleeper_players = client.get("players/nfl")
     if not isinstance(sleeper_players, dict):
         raise GenerationError("Sleeper player data was invalid")
     results = []

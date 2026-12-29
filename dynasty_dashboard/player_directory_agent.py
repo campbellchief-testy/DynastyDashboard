@@ -41,11 +41,11 @@ from typing import Optional
 
 from . import trade_value_agent
 from .common import is_stale, normalise_name, write_json_atomic
-from .paths import PROJECT_ROOT
+from .paths import DATA_ROOT
 
 log = logging.getLogger(__name__)
 
-PLAYER_DIRECTORY_PATH = PROJECT_ROOT / "player_directory.json"
+PLAYER_DIRECTORY_PATH = DATA_ROOT / "player_directory.json"
 DIRECTORY_FRESHNESS_SECONDS = 7 * 86400  # once a week, same cadence as RosterAudit
 
 # Only fantasy-relevant positions, and only players actually on an NFL

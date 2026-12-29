@@ -12,7 +12,7 @@ market values (see trade_value_agent.py, refreshed weekly); everything else
 falls back to a bucketing of the FantasyPros rank — see derive_trade_value().
 
 This is stage 1 of player retrieval: Sleeper bio/id details, cached for 14
-days in player_cache.json. Stage 2 (Spotrac contract details, cached for 28
+days in player_cache.json. Stage 2 (nflverse contract details, cached for 7
 days) lives in contract_agent.py and runs separately against the same cache.
 """
 
@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from .common import is_timestamp_stale, normalise_name, write_json_atomic
-from .paths import PROJECT_ROOT
+from .paths import DATA_ROOT
 from .schemas import LeagueRecord, PlayerCacheEntry, ResolvedPlayer, SleeperOutput
 from .sleeper_values import (
     derive_trade_value,
@@ -49,13 +49,13 @@ SLEEPER_BASE = "https://api.sleeper.app/v1"
 # older than DETAILS_FRESHNESS — everything else (injury status, fp_rank,
 # roster flags) is re-read fresh from the API every run regardless. The
 # same file also holds a "contract" sub-object per player, populated and
-# refreshed independently by contract_agent.py on its own 28-day cadence.
-PLAYER_CACHE_PATH = PROJECT_ROOT / "player_cache.json"
+# refreshed independently by contract_agent.py on its own weekly cadence.
+PLAYER_CACHE_PATH = DATA_ROOT / "player_cache.json"
 
 # Legacy filename from before player details were cached — if present and
 # player_cache.json doesn't exist yet, its id crosswalk is migrated in
 # rather than thrown away (bio fields simply refresh on first run).
-LEGACY_PLAYER_ID_MAP_PATH = PROJECT_ROOT / "player_id_map.json"
+LEGACY_PLAYER_ID_MAP_PATH = DATA_ROOT / "player_id_map.json"
 
 DETAILS_FRESHNESS = timedelta(days=14)
 
@@ -258,11 +258,6 @@ def save_player_cache(player_cache: dict[str, PlayerCacheEntry]) -> None:
         log.error(f"Failed to write player cache: {e}")
 
 
-# Thin re-export: contract_agent.py imports this as `from sleeper_agent
-# import is_stale` (it needs the same per-timestamp freshness check sleeper_
-# agent itself uses for player_cache.json's details_updated_at, just against
-# a different field/threshold), and the logic itself lives in common.py
-# alongside is_stale()'s mtime-based sibling, so it's not reimplemented here.
 is_stale = is_timestamp_stale
 
 
@@ -475,7 +470,7 @@ def run() -> SleeperOutput:
                 "fp_tier": fp_live.get("fp_tier"),
                 "fp_scoring_format": ranking_format,
                 "trade_value": derive_trade_value(pid, ranking_format, ra_players, ra_tier_chart, fp_live.get("fp_rank")),
-                "contract": cache_entry.get("contract"),
+                "contract": None,  # Only the contract stage can verify an active deal.
             })
 
         assign_roster_designations(resolved_players)

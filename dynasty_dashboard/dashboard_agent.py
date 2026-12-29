@@ -114,7 +114,7 @@ def render_html(reasoning_data: ReasoningOutput) -> str:
 </main>
 
 <footer class="site-footer">
-  <span class="footer-orange">Dynasty HQ</span> · Powered by Sleeper API + ParseBot + {ai_provider} + FantasyPros + RosterAudit · {updated_at}
+  <span class="footer-orange">Dynasty HQ</span> · Powered by Sleeper API + nflverse + {ai_provider} + FantasyPros + <a href="https://rosteraudit.com">RosterAudit.com</a> · {updated_at}
 </footer>
 
 <script>

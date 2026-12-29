@@ -7,14 +7,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Optional
 
-from .paths import PROJECT_ROOT
+from .paths import DATA_ROOT
 
 
 PROVIDER_DEFAULT = "openai"
 MODEL_DEFAULTS = {"anthropic": "claude-haiku-4-5", "openai": "gpt-5-mini"}
-PLAYER_STORE_PATH = PROJECT_ROOT / "player_store.json"
-SNAPSHOT_DIR = PROJECT_ROOT / "league_snapshots"
-ANALYSIS_CACHE_PATH = PROJECT_ROOT / "league_analysis_cache.json"
+PLAYER_STORE_PATH = DATA_ROOT / "player_store.json"
+SNAPSHOT_DIR = DATA_ROOT / "league_snapshots"
+ANALYSIS_CACHE_PATH = DATA_ROOT / "league_analysis_cache.json"
 MAX_ACTIONS = 8
 MAX_NEWS_EVENTS = 2
 MAX_OUTPUT_TOKENS = 900

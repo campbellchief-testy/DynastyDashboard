@@ -70,7 +70,7 @@ class SleeperFailureTests(unittest.TestCase):
 class ContractDegradedTests(unittest.TestCase):
     def test_contract_failure_is_degraded_not_fatal(self):
         with patch.object(orchestrator.sleeper_agent, "run", return_value=make_sleeper_data()), \
-             patch.object(orchestrator.contract_agent, "run", side_effect=RuntimeError("Spotrac down")), \
+             patch.object(orchestrator.contract_agent, "run", side_effect=RuntimeError("nflverse down")), \
              patch.object(orchestrator.news_agent, "run", return_value=make_news_data()), \
              patch.object(orchestrator.league_reasoning_agent, "run", return_value=make_reasoning_data()), \
              patch.object(orchestrator.dashboard_agent, "run", return_value=True), \

@@ -40,7 +40,7 @@ All paths are relative to `/var/www/vhosts/lukesplace.net/`. The deployer derive
 
 | Path | Contents |
 |---|---|
-| `dashboard/` | Git checkout, CLI jobs, Python agents and generated data files |
+| `dashboard/` | Git checkout, CLI jobs, Python source and authorised_users.json |
 | `httpdocs/dashboard/` | Public entry points, CSS and JavaScript |
 | `private/dynasty-dashboard/openai.key` | Optional server-only OpenAI credential, mode 0600 |
 | `private/dynasty-dashboard/config.json` | Private setup and permissions |
@@ -54,11 +54,12 @@ The deployed routes and checkout's PHP jobs resolve the shared database automati
 ```bash
 export DYNASTY_HOME=/var/www/vhosts/lukesplace.net/private/dynasty-dashboard
 export PREDICTIONS_DB_PATH="$DYNASTY_HOME/dashboard.sqlite"
-export DASHBOARD_DATA_DIR=/var/www/vhosts/lukesplace.net/dashboard
+export DASHBOARD_DATA_DIR="$DYNASTY_HOME/agent-data"
+export DASHBOARD_AUTH_DIR=/var/www/vhosts/lukesplace.net/dashboard
 export DASHBOARD_OUTPUT_PATH="$DYNASTY_HOME/report.html"
 ```
 
-Use the private key prompt below or a private service environment. Never put keys, the checkout, databases, backups or logs in httpdocs. For chat and scheduled analysis, follow the sections below. The public deployment does not run agents or install Python dependencies.
+Use the private key prompt below or a private service environment. Never put keys, the checkout, databases, backups or logs in httpdocs. For chat and scheduled analysis, follow the sections below. Deployment prepares Python privately. Only jobs run agents.
 
 ## Existing databases and backup
 
@@ -102,10 +103,11 @@ On Linux under /var/www/vhosts, every successful root deployment creates or upda
 | teams | Hourly at minute 10 |
 | news | Every half hour at minutes 00 and 30 |
 | worker | Every two minutes, starting at minute 01 |
+| scheduled | Every four hours at minute 40, inactive until enabled |
 
 If the file was previously created by hand, review it and supply `--adopt-cron` once to back it up privately in the cron directory and replace it. The flag applies to the whole dedicated file. Remove duplicate dashboard schedules from other crontabs or Plesk Scheduled Tasks. Use `--skip-cron` to leave the existing system schedule untouched. Direct non-root deployments only publish the site. A cron installation failure after publication returns an error and leaves the new site in place.
 
-The schedule does not automatically run paid model jobs. The worker can execute paid tasks queued in Admin. Logs go to the private data folder as players.log, teams.log, news.log and worker.log. Configure log rotation on the host.
+Automatic model calls require explicit opt-in with `--enable-agents`. The worker can execute paid tasks queued in Admin. Logs go to the private data folder as players.log, teams.log, news.log, worker.log and scheduled.log. Configure log rotation on the host.
 
 ## OpenAI and roster research
 
@@ -123,7 +125,25 @@ The private key file takes precedence over OPENAI_API_KEY and the legacy OPENAPI
 
 Chat sends the selected roster, picks, value suggestions, matched news headlines, question and up to four recent exchanges to the [Responses API](https://developers.openai.com/api/docs/guides/text). Requests use store=false. History lives in the PHP session per league. Clear chat removes that league's history. Allow at least 60 seconds for PHP-FPM requests.
 
-For optional scheduled analysis, install the repository's Python requirements as described in SETUP.md. Set `analysis` to the absolute path of the virtual environment's Python interpreter. Set additional provider variables for the worker if using a different AI provider. The worker overrides DASHBOARD_OUTPUT_PATH to write private report.html. The Analysis link serves a sandboxed copy with scripts disabled. Use the dashboard navigation for the bundled calculator and Predictions. The Python pipeline can incur model charges and still uses its existing contract, ranking and trade data integrations. The PHP app and news import can run independently.
+## Python agents on an existing VPS
+
+Install Python 3.11 or newer with venv, ensurepip, SQLite and SSL on the host. On Debian or Ubuntu use the matching venv package, such as python3.11-venv. If needed, export DASHBOARD_PYTHON with the absolute interpreter path before deployment. The deployer leaves OS packages alone.
+
+Run as root after updating the checkout. Add `--set-openai-key` if the private key has not been saved yet. Enabling the agents allows recurring billable model calls.
+
+```bash
+cd /var/www/vhosts/lukesplace.net/dashboard
+git pull --ff-only
+export DASHBOARD_FPM_USER=lukesplace.net_yfmsvqyc02g
+/opt/plesk/php/8.4/bin/php scripts/deploy.php --enable-agents
+sudo -u "$DASHBOARD_FPM_USER" /opt/plesk/php/8.4/bin/php -d memory_limit=512M app/run.php all
+```
+
+Subsequent deployments retain the schedule setting. Use `--disable-agents` to stop scheduled runs. Admin and manual jobs remain available. Use `app/run.php values` for a free refresh without model calls. Full refresh runs the free values job when no model key is available. The scheduled job runs analysis and, for configured open weeks, predictions. Analysis refreshes missing or week-old values first. The private report is served through the authenticated Analysis link.
+
+Deployment installs requirements.txt as the subscription account under private/dynasty-dashboard/python, verifies imports and dependencies, then saves the interpreter path in config.json. It reuses a healthy matching environment and preserves the previous environment on replacement failure. Use `--rebuild-python` for a fresh install or to replace an existing custom interpreter. Use `--skip-python` to skip setup for this deployment. Generated caches and market files live under private/dynasty-dashboard/agent-data. The initial setup copies existing caches and market documents from the checkout if absent.
+
+[Values by RosterAudit.com](https://rosteraudit.com) come from its [public rankings API](https://rosteraudit.com/developers/). The agent calculates trade suggestions locally. Active [Over The Cap contracts via nflverse](https://nflreadr.nflverse.com/reference/load_contracts.html) use the [DynastyProcess ID map](https://github.com/dynastyprocess/data). These sources require outbound HTTPS and no API key. Unmatched contracts stay unknown.
 
 The trade values job runs the existing RosterAudit agent and refreshes player_directory.json, including labelled FantasyPros estimates. The app hides directories older than 14 days. Run values before analysis for the freshest prices. The analysis job builds the shortlist before launching Python. It tries a value refresh if the directory is missing or expired. The Python model may use cached analysis for unchanged inputs.
 
@@ -175,7 +195,7 @@ The weekly prediction agent requires both `ai_allowed` and `predictions_allowed`
 
 Weekly news expires after 72 hours and its ranking weight halves every 24 hours. Only direct, uniquely resolved Sleeper player matches with availability, transaction or usage headlines qualify. Rumour and analysis feeds, speculative headlines and body-only mentions are excluded. The top three distinct headlines per player are supplied with source, event type, publication time and age band. These are heuristic filters. They can miss an update or misclassify a headline. Sleeper status still controls eligibility. The model's existing adjustment limit is three points in either direction.
 
-For weekly Predictions generation, set `analysis` to the virtual environment Python path. Configure the worker with the provider credentials and the same private DASHBOARD_DATA_DIR used by Predictions. It must contain authorised_users.json with the configured Sleeper username enabled, player_directory.json and player_cache.json. The Python analysis pipeline normally writes those player files in the checkout. Keep the directory in sync if using a different location. Keep DYNASTY_HOME set for manual generation too.
+Keep the configured Sleeper username enabled in authorised_users.json in the checkout. The PHP runner sets the data and authorisation directories and passes private model credentials. Run analysis first to populate player caches.
 
 Set the following private config field for the desired week. Replace the example with the correct season, week and actual first kickoff or earlier cutoff. Use UTC or an explicit offset.
 

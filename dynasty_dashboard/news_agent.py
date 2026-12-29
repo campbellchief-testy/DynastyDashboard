@@ -11,8 +11,8 @@ from typing import Callable, Optional
 
 from .common import normalise_name
 from .news_sources import (
-    scrape_cbssports_nfl, scrape_espn_nfl, scrape_fantasypros_injuries,
-    scrape_fantasypros_news, scrape_nfl_news, scrape_rotowire,
+    scrape_cbssports_nfl,
+    scrape_nfl_news, scrape_rotowire,
 )
 from .schemas import EnrichedPlayer, NewsByPlayerEntry, NewsItem, NewsOutput, ResolvedPlayer, SourceStatus
 
@@ -79,9 +79,6 @@ def match_to_roster(
 
 SOURCES: list[tuple[str, Scraper]] = [
     ("rotowire", scrape_rotowire),
-    ("fantasypros_news", scrape_fantasypros_news),
-    ("fantasypros_injuries", scrape_fantasypros_injuries),
-    ("espn", scrape_espn_nfl),
     ("nfl_com", scrape_nfl_news),
     ("cbssports", scrape_cbssports_nfl),
 ]

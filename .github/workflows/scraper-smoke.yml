@@ -19,6 +19,4 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run scraper smoke test
-        env:
-          PARSE_BOT_API: ${{ secrets.PARSE_BOT_API }}
         run: python scripts/scraper_smoke_test.py

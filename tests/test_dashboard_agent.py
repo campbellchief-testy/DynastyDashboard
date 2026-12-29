@@ -87,7 +87,7 @@ class FooterAttributionTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             html = da.render_html({"leagues": []})
         self.assertIn(
-            "Powered by Sleeper API + ParseBot + OpenAI + FantasyPros + RosterAudit",
+            "Powered by Sleeper API + nflverse + OpenAI + FantasyPros + <a href=\"https://rosteraudit.com\">RosterAudit.com</a>",
             html,
         )
 
@@ -95,7 +95,7 @@ class FooterAttributionTests(unittest.TestCase):
         with patch.dict("os.environ", {"AI_PROVIDER": "anthropic"}, clear=True):
             html = da.render_html({"leagues": []})
         self.assertIn(
-            "Powered by Sleeper API + ParseBot + Claude + FantasyPros + RosterAudit",
+            "Powered by Sleeper API + nflverse + Claude + FantasyPros + <a href=\"https://rosteraudit.com\">RosterAudit.com</a>",
             html,
         )
 

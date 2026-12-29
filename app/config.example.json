@@ -5,6 +5,7 @@
   "chat": false,
   "chat_model": "gpt-5-mini",
   "analysis": null,
+  "agent_schedule": false,
   "super_bowl_final": {},
   "sources": {},
   "rss_catalog": true,

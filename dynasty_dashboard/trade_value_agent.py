@@ -1,12 +1,7 @@
 """
 Trade Value Agent
-Fetches dynasty player trade values from RosterAudit's "rosteraudit.com API"
-listing on Parse Bot (https://parse.bot/marketplace/0df80132-239a-4553-97df-
-7b36fed4d070/rosteraudit-com-api), keyed by Sleeper player_id, and saves them
-to trade_values.json — a separate file from player_cache.json, refreshed at
-most once a week (RA_FRESHNESS below).
 
-RosterAudit's get_dynasty_rankings endpoint returns a single value-ordered
+RosterAudit's rankings endpoint returns a single value-ordered
 list that blends real players AND future draft picks (e.g. "2027 Early 1st",
 "2027 Mid 1st", ...) into one ranking. That gives us a market-calibrated
 value chart for free: rather than inventing our own rank->tier bucketing (the
@@ -33,20 +28,17 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional, Union
 
-from .common import is_stale, parsebot_headers, write_json_atomic
-from .paths import PROJECT_ROOT
+from .common import is_stale, write_json_atomic
+from .paths import DATA_ROOT
 
 log = logging.getLogger(__name__)
 
-# Canonical scraper id for the "rosteraudit.com API" listing on Parse Bot's
-# marketplace — stable regardless of which marketplace listing id is browsed.
-PARSEBOT_SCRAPER_ID = "34e9689f-ad14-419e-8aa6-e2604592b725"
-PARSEBOT_BASE_URL = f"https://api.parse.bot/scraper/{PARSEBOT_SCRAPER_ID}"
 
-TRADE_VALUES_PATH = PROJECT_ROOT / "trade_values.json"
+RANKINGS_URL = "https://rosteraudit.com/wp-json/ra/v1/rankings"
+TRADE_VALUES_PATH = DATA_ROOT / "trade_values.json"
 RA_FRESHNESS_SECONDS = 7 * 86400  # pull down once a week
 
-# get_dynasty_rankings caps per_page at 100 regardless of what's requested.
+# rankings caps per_page at 100 regardless of what's requested.
 PER_PAGE = 100
 LEAGUE_SIZE = 12  # matches the 12-team assumption baked into the old TRADE_VALUE_TIERS bucketing
 VALUE_FORMATS = ["sf", "1qb"]
@@ -57,7 +49,7 @@ SLOT_LABELS = {"early": "Early", "mid": "Mid", "late": "Late"}
 
 def fetch_dynasty_rankings(format_key: str, league_size: int = LEAGUE_SIZE) -> tuple[dict, list]:
     """
-    Page through RosterAudit's get_dynasty_rankings for one value format
+    Page through RosterAudit's rankings for one value format
     ("sf" or "1qb"), across every position. Returns (players, picks):
       - players: dict keyed by sleeper_id -> {name, position, team, value, rank_overall, tier}
       - picks: list of the raw future-draft-pick entries interleaved in the
@@ -77,22 +69,19 @@ def fetch_dynasty_rankings(format_key: str, league_size: int = LEAGUE_SIZE) -> t
             "page": page,
             "per_page": PER_PAGE,
         }
-        try:
-            r = httpx.get(f"{PARSEBOT_BASE_URL}/get_dynasty_rankings", headers=parsebot_headers(), params=params, timeout=20)
-            r.raise_for_status()
-            payload = r.json()
-        except Exception as e:
-            log.error(f"RosterAudit get_dynasty_rankings failed (format={format_key}, page={page}): {e}")
-            break
-
-        if payload.get("status") != "success":
-            log.warning(f"RosterAudit returned non-success status (format={format_key}, page={page}): {payload}")
-            break
-
-        data = payload.get("data", {})
-        total = data.get("total", 0)
-
-        for entry in data.get("players", []):
+        response = httpx.get(RANKINGS_URL, params=params, timeout=20)
+        response.raise_for_status()
+        data = response.json()
+        count = int(data["total"])
+        entries = data["players"]
+        if (not 0 < count <= 10000 or (total is not None and total != count)
+                or data["page"] != page or data["format"] != format_key
+                or len(entries) != min(PER_PAGE, count - (page - 1) * PER_PAGE)):
+            raise ValueError("Incomplete or inconsistent rankings page")
+        total = count
+        for entry in entries:
+            if not isinstance(entry.get("value"), (float, int)):
+                raise ValueError("Missing ranking value")
             if entry.get("type") == "pick":
                 picks.append(entry)
                 continue
@@ -205,7 +194,11 @@ def save_trade_values(data: dict) -> None:
 
 def fetch_format(format_key: str) -> dict:
     """Fetch one value format fresh from RosterAudit and build its tier chart, stamped with its own fetched_at."""
-    players, picks = fetch_dynasty_rankings(format_key)
+    try:
+        players, picks = fetch_dynasty_rankings(format_key)
+    except (httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError) as exc:
+        log.warning("RosterAudit %s unavailable: %s", format_key, exc)
+        return {"players": {}, "tier_chart": []}
     return {
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "players": players,
@@ -272,7 +265,7 @@ def run(force: bool = False) -> dict:
 
     result = {
         "fetched_at": datetime.now(timezone.utc).isoformat(),
-        "source": "rosteraudit.com dynasty rankings (via Parse Bot)",
+        "source": "RosterAudit.com",
         "formats": merged_formats,
         "degraded_formats": degraded_formats,
     }

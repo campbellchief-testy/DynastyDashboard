@@ -25,7 +25,7 @@ def make_players(n: int, prefix: str = "p") -> dict:
 def cached_blob(sf_players: dict, qb_players: dict) -> dict:
     return {
         "fetched_at": "2026-01-01T00:00:00+00:00",
-        "source": "rosteraudit.com dynasty rankings (via Parse Bot)",
+        "source": "RosterAudit.com",
         "formats": {
             "sf": {"fetched_at": "2026-01-01T00:00:00+00:00", "players": sf_players, "tier_chart": []},
             "1qb": {"fetched_at": "2026-01-01T00:00:00+00:00", "players": qb_players, "tier_chart": []},
@@ -119,6 +119,30 @@ class NoExistingCacheTests(unittest.TestCase):
         self.assertEqual(result["formats"]["1qb"]["players"], {})
         self.assertEqual(set(result["degraded_formats"]), {"sf", "1qb"})
         mock_save.assert_not_called()
+
+
+class DirectRankingTests(unittest.TestCase):
+    @patch.object(tva.httpx, "get")
+    def test_public_rankings_and_picks(self, get):
+        get.return_value.json.return_value = {
+            "page": 1, "format": "sf", "total": 2,
+            "players": [{"sleeper_id": "42", "value": 5000},
+                        {"type": "pick", "pick_slot": "early", "pick_season": 2027,
+                         "pick_round": 1, "value": 4500}]}
+        result = tva.fetch_format("sf")
+        self.assertEqual(get.call_args.args[0], "https://rosteraudit.com/wp-json/ra/v1/rankings")
+        self.assertNotIn("headers", get.call_args.kwargs)
+        self.assertEqual(result["players"]["42"]["value"], 5000)
+        self.assertEqual(result["tier_chart"][0]["label"], "Early 1st")
+
+    @patch.object(tva, "PER_PAGE", 1)
+    @patch.object(tva.httpx, "get")
+    def test_broken_second_page_discards_partial_format(self, get):
+        get.return_value.json.side_effect = [
+            {"page": 1, "format": "sf", "total": 2, "players": [{"sleeper_id": "42", "value": 5000}]},
+            ValueError("invalid response")]
+        self.assertFalse(tva.fetch_format("sf")["players"])
+        self.assertEqual(get.call_count, 2)
 
 
 if __name__ == "__main__":

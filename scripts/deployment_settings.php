@@ -17,7 +17,7 @@ function dashboardSchedule(string $root, string $user, string $php): string
         "DASHBOARD_DATA_DIR=$root/dashboard",
         '',
     ];
-    foreach (['players'=>'20 3 * * *','teams'=>'10 * * * *','news'=>'0,30 * * * *','worker'=>'1-59/2 * * * *'] as $job=>$time) {
+    foreach (['players'=>'20 3 * * *','teams'=>'10 * * * *','news'=>'0,30 * * * *','worker'=>'1-59/2 * * * *','scheduled'=>'40 */4 * * *'] as $job=>$time) {
         $lines[]=$time.' '.$user.' cd "$DASHBOARD_DATA_DIR" && '.$php.' -d memory_limit=512M app/run.php '.
             $job.' >> "$DYNASTY_HOME/'.$job.'.log" 2>&1';
     }
@@ -63,7 +63,7 @@ function installDashboardSchedule(string $directory, string $root, string $user,
         }
     }
     writeDeploymentFile($path,$contents,0644);
-    echo "Installed $path for $user (players, teams, news, worker)\n";
+    echo "Installed $path for $user (players, teams, news, worker, scheduled)\n";
 }
 
 function promptOpenAiKey(string $home): void

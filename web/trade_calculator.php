@@ -70,6 +70,6 @@ function trade_calculator_escape(?string $value): string
   </div>
 <?php endif; ?>
 </main>
-<footer class="site-footer"><span class="footer-orange">Dynasty HQ</span> · Trade values via RosterAudit</footer>
+<footer class="site-footer"><span class="footer-orange">Dynasty HQ</span> · Values by <a href="https://rosteraudit.com">RosterAudit.com</a></footer>
 </body>
 </html>

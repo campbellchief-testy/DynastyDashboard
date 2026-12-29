@@ -25,20 +25,5 @@ class FetchHtmlErrorHandlingTests(unittest.TestCase):
             news_sources.fetch_html("https://example.test")
 
 
-class ParseBotErrorHandlingTests(unittest.TestCase):
-    @patch.object(news_sources, "parsebot_headers", return_value={})
-    @patch.object(news_sources.httpx, "get")
-    def test_invalid_json_is_reported_as_source_failure(self, mock_get, _mock_headers):
-        response = MagicMock()
-        response.raise_for_status.return_value = None
-        response.json.side_effect = ValueError("invalid JSON")
-        mock_get.return_value = response
-
-        items, error = news_sources.scrape_fantasypros_news()
-
-        self.assertEqual(items, [])
-        self.assertIn("invalid JSON", error or "")
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -47,7 +47,7 @@ def fetch_fantasypros_rankings(format_key: str) -> dict:
     if not url:
         log.warning("Unknown FantasyPros ranking format: %s", format_key)
         return {}
-    cache_path = f"/tmp/fantasypros_rankings_{format_key}.json"
+    cache_path = os.path.join(os.getenv("DYNASTY_HOME") or "/tmp", f"fantasypros_rankings_{format_key}.json")
     try:
         if os.path.exists(cache_path) and time.time() - os.path.getmtime(cache_path) < 86400:
             with open(cache_path) as cache_file:

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 if (PHP_SAPI!=='cli') exit;
+umask(0077);
 require __DIR__.'/core.php';
 require __DIR__.'/credentials.php';
 require __DIR__.'/sleeper.php';
@@ -9,10 +10,17 @@ require __DIR__.'/news.php';
 
 require __DIR__.'/roster.php';
 
+if (!empty(config()['agent_data'])) {
+    putenv('DASHBOARD_DATA_DIR='.config()['agent_data']);
+    putenv('DASHBOARD_AUTH_DIR='.dirname(__DIR__));
+    putenv('PYTHONDONTWRITEBYTECODE=1');
+}
+
 function analysis(bool $values=false): string
 {
     $home=config()['dir'];
-    if (!$values && !directoryValues()) {
+    $file=(getenv('DASHBOARD_DATA_DIR') ?: dirname(__DIR__)).'/player_directory.json';
+    if (!$values && (!is_file($file) || filemtime($file)<time()-7*86400)) {
         try { analysis(true); }
         catch (Throwable $e) { error_log('Trade values unavailable, continuing without a shortlist'); }
     }
@@ -29,7 +37,9 @@ function analysis(bool $values=false): string
         ['file','/dev/null','r'],['file',"$home/analysis.log",'a'],['redirect',1]],
         $pipes,dirname(__DIR__),['DYNASTY_HOME'=>$home,'PREDICTIONS_PHP_BINARY'=>PHP_BINARY,'SLEEPER_USERNAME'=>config()['username'],
             'DASHBOARD_OUTPUT_PATH'=>"$home/report.html"]+agentEnvironment(!$values));
-    if (!is_resource($proc) || proc_close($proc)!==0) throw new RuntimeException('See private analysis.log');
+    if (!is_resource($proc) || proc_close($proc)!==0) {
+        throw new RuntimeException('See private analysis.log');
+    }
     return $values ? 'Trade values refreshed' : 'Analysis generated';
 }
 
@@ -59,11 +69,17 @@ function runJob(int $id,string $task): bool
     $ok=true;
     $detail=[];
     $steps=[$task];
+    if ($task==='scheduled') {
+        $steps=['analysis'];
+        if (isset(tasks()['predictions']) && strtotime(config()['predictions']['lock_at']??'')>time()) $steps[]='predictions';
+    }
     if ($task==='all') {
         $steps=['teams','news'];
         $last=query("SELECT updated FROM snapshots WHERE kind='directory'")->fetchColumn();
         if (!$last || $last<=time()-86400) array_unshift($steps,'players');
-        if (isset(tasks()['analysis'])) $steps[]='analysis';
+        if (isset(tasks()['analysis'])) {
+            $steps[]=chatKey()!=='' || getenv('ANTHROPIC_API_KEY') || getenv('DASHBOARD_KEY') ? 'analysis' : 'values';
+        }
         if (isset(tasks()['predictions']) && strtotime(config()['predictions']['lock_at']??'')>time()) $steps[]='predictions';
     }
     foreach ($steps as $step) {
@@ -88,7 +104,8 @@ function runJob(int $id,string $task): bool
 }
 
 $task=$argv[1]??'';
-if ($task!=='worker' && !isset(tasks()[$task])) {
+if ($task==='scheduled' && (empty(config()['agent_schedule']) || empty(config()['analysis']))) exit(0);
+if (!in_array($task,['worker','scheduled'],true) && !isset(tasks()[$task])) {
     fwrite(STDERR,"Usage: php app/run.php worker|".implode('|',array_keys(tasks()))."\n");
     exit(2);
 }

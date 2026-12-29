@@ -5,6 +5,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit;
 umask(0077);
 require __DIR__.'/deployment_settings.php';
+require __DIR__.'/agent_setup.php';
 
 function ensureDir(string $path, int $mode=0700): void
 {
@@ -105,13 +106,13 @@ function runAsSubscriptionUser(string $root, array $flags): void
         throw new RuntimeException('Cannot transfer managed dashboard folder.');
     }
     $cmd=[$runuser,'-u',$user,'--',PHP_BINARY,__FILE__];
-    foreach (['--adopt','--set-openai-key','--enable-chat'] as $flag) {
+    foreach (['--adopt','--set-openai-key','--enable-chat','--skip-python','--rebuild-python','--enable-agents','--disable-agents'] as $flag) {
         if (in_array($flag,$flags,true)) $cmd[]=$flag;
     }
     $cron=!in_array('--skip-cron',$flags,true);
     if ($cron) dashboardSchedule($root,$user,PHP_BINARY);
     echo "Deploying as $user using ".PHP_BINARY."\n";
-    $child=proc_open($cmd,[STDIN,STDOUT,STDERR],$pipes,dirname(__DIR__),['PATH'=>'/usr/bin:/bin','DASHBOARD_FPM_USER'=>$user]);
+    $child=proc_open($cmd,[STDIN,STDOUT,STDERR],$pipes,dirname(__DIR__),['PATH'=>'/usr/bin:/bin','DASHBOARD_FPM_USER'=>$user,'DASHBOARD_PYTHON'=>getenv('DASHBOARD_PYTHON') ?: '']);
     if (!$child) throw new RuntimeException('Could not switch to the subscription user.');
     if (proc_close($child)!==0) exit(1);
     if ($cron) {
@@ -166,13 +167,20 @@ function deploySite(array $flags): void
 
     require_once "$source/app/credentials.php";
     if (in_array('--set-openai-key',$flags,true)) promptOpenAiKey($home);
+    $settings=json_decode(file_get_contents("$home/config.json"),false,32,JSON_THROW_ON_ERROR);
+    $originalSettings=json_encode($settings,JSON_THROW_ON_ERROR);
     if (in_array('--enable-chat',$flags,true)) {
         if (chatKey()==='') throw new RuntimeException('Set the private key with --set-openai-key before enabling chat.');
-        $settings=json_decode(file_get_contents("$home/config.json"),false,32,JSON_THROW_ON_ERROR);
         $settings->chat=true;
-        writeDeploymentFile("$home/config.json",json_encode($settings,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)."\n",0600);
         echo "Roster chat enabled for signed-in users.\n";
     }
+
+    prepareAgents($source,$home,$settings,$flags);
+    if (in_array('--enable-agents',$flags,true)) {
+        if (empty($settings->analysis) || !storedOpenAiKey()) throw new RuntimeException('Scheduled agents require Python and a private OpenAI key. Use --set-openai-key.');
+        $settings->agent_schedule=true;
+    }
+    if (in_array('--disable-agents',$flags,true)) $settings->agent_schedule=false;
 
     $id=gmdate('Ymd-His').'-'.bin2hex(random_bytes(4));
     ensureDir("$home/releases");
@@ -219,6 +227,11 @@ function deploySite(array $flags): void
     if (stat($web)['dev']!==stat($stage)['dev']) throw new RuntimeException('Use the same filesystem for private and httpdocs');
     db();
     if (!chmod("$home/dashboard.sqlite",0600)) throw new RuntimeException('Cannot secure database');
+    if ($originalSettings!==json_encode($settings,JSON_THROW_ON_ERROR)) {
+        writeDeploymentFile("$home/config.json",json_encode($settings,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)."\n",0600);
+    }
+    echo "Scheduled agents: ".(!empty($settings->agent_schedule)?'enabled':'off')."\n";
+    if (empty($settings->predictions)) echo "Prediction publication awaits a configured season, week and lock_at.\n";
     $backup="$release/previous-public";
     $existing=is_dir($target);
     if ($existing && !rename($target,$backup)) throw new RuntimeException('Cannot archive the previous site');
@@ -232,9 +245,11 @@ function deploySite(array $flags): void
 
 try {
     $flags=array_slice($argv,1);
-    if (array_diff($flags,['--adopt','--adopt-cron','--skip-cron','--set-openai-key','--enable-chat']) ||
+    if (array_diff($flags,['--adopt','--adopt-cron','--skip-cron','--set-openai-key','--enable-chat','--rebuild-python','--skip-python','--enable-agents','--disable-agents']) ||
+        (in_array('--skip-python',$flags,true) && in_array('--rebuild-python',$flags,true)) ||
+        (in_array('--enable-agents',$flags,true) && in_array('--disable-agents',$flags,true)) ||
         (in_array('--skip-cron',$flags,true) && in_array('--adopt-cron',$flags,true))) {
-        throw new RuntimeException('Usage: php scripts/deploy.php [--adopt] [--adopt-cron | --skip-cron] [--set-openai-key] [--enable-chat]');
+        throw new RuntimeException('Usage: php scripts/deploy.php [--adopt] [--adopt-cron | --skip-cron] [--set-openai-key] [--enable-chat] [--rebuild-python | --skip-python] [--enable-agents | --disable-agents]');
     }
     deploySite($flags);
 } catch (Throwable $error) {

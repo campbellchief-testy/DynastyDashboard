@@ -2,7 +2,7 @@
 Orchestrator
 Runs the full Dynasty Dashboard pipeline:
   1. Sleeper Agent   — fetch leagues, rosters, and bio details (14-day cache)
-  2. Contract Agent  — Spotrac contract lookup per player (28-day cache)
+  2. Contract Agent  — nflverse contract lookup per player (weekly cache)
   3. News Agent      — scrape injury and trade news
   4. Reasoning Agent — AI analysis and trend classification
   5. Dashboard Agent — render and publish HTML
@@ -24,11 +24,12 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 
-from .paths import PROJECT_ROOT
+from .paths import DATA_ROOT, PROJECT_ROOT
 
 # Load .env from same directory as this script
 env_path = PROJECT_ROOT / ".env"
-load_dotenv(dotenv_path=env_path)
+if not os.environ.get("PYTHON_DOTENV_DISABLED") and os.access(env_path, os.R_OK):
+    load_dotenv(dotenv_path=env_path)
 
 from . import sleeper_agent
 from . import contract_agent
@@ -43,7 +44,7 @@ logging.basicConfig(
     format="%(asctime)s [%(name)s] %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
-        logging.FileHandler(PROJECT_ROOT / "pipeline.log", mode="a"),
+        logging.FileHandler(DATA_ROOT / "pipeline.log", mode="a"),
     ]
 )
 log = logging.getLogger("orchestrator")
@@ -77,11 +78,6 @@ def check_environment(dry_run: bool = False) -> bool:
     if not dry_run and not os.environ.get("DASHBOARD_OUTPUT_PATH"):
         log.error("DASHBOARD_OUTPUT_PATH not set. Add it to your .env file.")
         return False
-    if not os.environ.get("PARSE_BOT_API"):
-        log.warning(
-            "PARSE_BOT_API not set — Contract Agent and ESPN news fetching will fail "
-            "(non-fatal: those steps degrade gracefully with no data)."
-        )
     log.info("Environment check passed.")
     return True
 
@@ -162,12 +158,12 @@ def run_pipeline(dry_run: bool = False, debug: bool = False) -> PipelineResult:
                 all_players.append(p)
                 seen_pids.add(pid)
 
-    # ── STEP 2: Contract Agent (Spotrac) ───────────────────────
+    # ── STEP 2: Contract Agent (nflverse) ───────────────────────
     log.info("STEP 2/5: Contract Agent")
     try:
         contracts_by_pid = contract_agent.run(players=all_players)
         found = sum(1 for c in contracts_by_pid.values() if c.get("found"))
-        log.info(f"Contracts: {found}/{len(contracts_by_pid)} players matched on Spotrac")
+        log.info(f"Contracts: {found}/{len(contracts_by_pid)} players matched on nflverse")
         for league in sleeper_data.get("leagues", []):
             for p in league.get("players", []):
                 p["contract"] = contracts_by_pid.get(str(p.get("player_id")))
@@ -176,7 +172,7 @@ def run_pipeline(dry_run: bool = False, debug: bool = False) -> PipelineResult:
     except Exception as e:
         log.error(f"Contract agent failed: {e}")
         steps["contract"] = {"ok": False, "error": str(e)}
-        # Non-fatal — reasoning falls back to hedged general-knowledge notes
+        # Non-fatal — no verified contract notes for this run
         log.warning("Continuing pipeline without fresh contract data.")
         stages.append({"name": "contract", "success": True, "degraded": True, "message": str(e)})
 
@@ -252,7 +248,7 @@ def run_pipeline(dry_run: bool = False, debug: bool = False) -> PipelineResult:
 
 def save_pipeline_data(sleeper_data: SleeperOutput, news_data: NewsOutput, reasoning_data: ReasoningOutput):
     """Save intermediate pipeline data for debugging."""
-    debug_dir = PROJECT_ROOT / "debug"
+    debug_dir = DATA_ROOT / "debug"
     debug_dir.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     for name, data in [

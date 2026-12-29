@@ -2,7 +2,7 @@
 Health Agent
 Tracks orchestrator-level pipeline health across runs: which step last
 succeeded or failed (including per-source detail for news_agent.py, since a
-single "news step failed" flag hides which of the six sources is actually
+single "news step failed" flag hides which of the sources is actually
 down), when the pipeline last completed successfully end to end, and
 whether any of the calendar-based caches have gone stale — a real signal
 that something has been silently broken for days (an expired API key, a
@@ -22,12 +22,12 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from .common import write_json_atomic
-from .paths import PROJECT_ROOT
+from .paths import DATA_ROOT
 from .schemas import CacheStatus, HealthRecord, StepStatus
 
 log = logging.getLogger(__name__)
 
-HEALTH_PATH = PROJECT_ROOT / "health.json"
+HEALTH_PATH = DATA_ROOT / "health.json"
 
 # (display name, path, freshness threshold in seconds) for every cache this
 # project maintains with a real, calendar-based expiry. Most thresholds are
@@ -44,10 +44,10 @@ HEALTH_PATH = PROJECT_ROOT / "health.json"
 # still running at all." The 3x recommended cron interval gives room for a
 # missed or delayed tick without false-alarming on normal cron jitter.
 TRACKED_CACHES = [
-    ("player_cache.json", PROJECT_ROOT / "player_cache.json", 14 * 86400),
-    ("trade_values.json", PROJECT_ROOT / "trade_values.json", 7 * 86400),
-    ("player_directory.json", PROJECT_ROOT / "player_directory.json", 7 * 86400),
-    ("league_analysis_cache.json", PROJECT_ROOT / "league_analysis_cache.json", 3 * 4 * 3600),
+    ("player_cache.json", DATA_ROOT / "player_cache.json", 14 * 86400),
+    ("trade_values.json", DATA_ROOT / "trade_values.json", 7 * 86400),
+    ("player_directory.json", DATA_ROOT / "player_directory.json", 7 * 86400),
+    ("league_analysis_cache.json", DATA_ROOT / "league_analysis_cache.json", 3 * 4 * 3600),
 ]
 
 

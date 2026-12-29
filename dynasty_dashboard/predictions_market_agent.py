@@ -19,10 +19,10 @@ from typing import Any, Callable
 
 from .common import write_json_atomic
 from .league_reasoning_agent import build_client, provider_model, provider_name
-from .paths import PROJECT_ROOT
+from .paths import DATA_ROOT
 
 log = logging.getLogger(__name__)
-ROOT = PROJECT_ROOT
+ROOT = DATA_ROOT
 CACHE_PATH = ROOT / "weekly_player_analysis.json"
 MARKETS_DIR = ROOT / "prediction_markets"
 ANALYSIS_VERSION = "predictions-context-v1"
