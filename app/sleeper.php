@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-function download(string $url, int $limit=8000000, array $headers=[], ?array &$validators=null): string
+function download(string $url, int $limit=8000000, array $headers=[], ?array &$validators=null, bool $rss=false, ?int &$code=null): string
 {
     $curl = curl_init($url);
     $body = '';
@@ -20,9 +20,10 @@ function download(string $url, int $limit=8000000, array $headers=[], ?array &$v
         },
     ]);
     $success=curl_exec($curl);
-    if ($success && $headers && curl_getinfo($curl,CURLINFO_RESPONSE_CODE)===304) return '';
-    if (!$success || curl_getinfo($curl,CURLINFO_RESPONSE_CODE)!==200) {
-        $code=curl_getinfo($curl,CURLINFO_RESPONSE_CODE);
+    $code=curl_getinfo($curl,CURLINFO_RESPONSE_CODE);
+    if ($success && $headers && $code===304) return '';
+    // Some RSS endpoints respond asynchronously. Only the RSS parser can validate that body.
+    if (!$success || ($code!==200 && !($rss && $code===202))) {
         $reason=$success ? "HTTP $code" : 'cURL '.curl_errno($curl).' ('.curl_strerror(curl_errno($curl)).')';
         throw new RuntimeException('Download failed for '.parse_url($url,PHP_URL_HOST).' '.$reason);
     }

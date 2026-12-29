@@ -51,10 +51,20 @@ function rssNews(string $url,array $previous=[],?array &$validators=null): ?arra
     $headers=[];
     if (isset($previous['etag'])) $headers[]='If-None-Match: '.$previous['etag'];
     if (isset($previous['last-modified'])) $headers[]='If-Modified-Since: '.$previous['last-modified'];
-    $body=download($url,8000000,$headers,$validators);
-    if ($body==='' && $headers) return null;
+    $body=download($url,8000000,$headers,$validators,true,$code);
+    if ($code===304) return null;
+    if ($code===202) $validators=null;
+    return parseRssBody($body,$code);
+}
+
+function parseRssBody(string $body,int $code): array
+{
+    if (trim($body)==='') throw new RuntimeException("HTTP $code (empty body)");
     $xml = simplexml_load_string($body,SimpleXMLElement::class,LIBXML_NONET|LIBXML_NOCDATA|LIBXML_NOERROR|LIBXML_NOWARNING);
-    if (!$xml || !isset($xml->channel)) throw new RuntimeException('Expected RSS 2.0');
+    if (!$xml || $xml->getName()!=='rss' || !isset($xml->channel)) {
+        throw new RuntimeException("HTTP $code (not RSS, ".strlen($body)." bytes)");
+    }
+    if ($code===202 && !isset($xml->channel->item)) throw new RuntimeException('HTTP 202 (empty feed)');
     $items=[];
     foreach ($xml->channel->item as $item) {
         $items[]=['headline'=>(string)$item->title,'url'=>trim((string)$item->link),'published_at'=>(string)$item->pubDate,
@@ -80,8 +90,14 @@ function fetchNewsFeed(array $source,array $previous,?array &$validators,?string
         // Respect refusals and rate limits. Never follow arbitrary redirects.
         if (preg_match('/HTTP 4[0-9]{2}$/',$e->getMessage())) throw $e;
         $validators=null;
-        $notice=$e->getMessage().' · using ESPN UK';
-        return $fetch('https://www.espn.co.uk/espn/rss/nfl/news',[]);
+        try {
+            $alternate=$fetch('https://www.espn.co.uk/espn/rss/nfl/news',[]);
+            if (!$alternate) throw new RuntimeException('Empty feed');
+        } catch (RuntimeException $uk) {
+            throw new RuntimeException('US '.$e->getMessage().' · UK '.$uk->getMessage(),0,$uk);
+        }
+        $notice='US '.$e->getMessage().' · using ESPN UK';
+        return $alternate;
     }
 }
 

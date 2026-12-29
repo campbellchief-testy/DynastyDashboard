@@ -107,6 +107,22 @@ $notice=null;
 $raw=fetchNewsFeed($source,$validators,$validators,$notice,$fetch);
 check($raw[0]['headline']==='Recovered' && $validators===null &&
     $attempts[1]===['https://www.espn.co.uk/espn/rss/nfl/news',[]],'ESPN alternate feed uses no primary validators');
+$xml='<rss version="2.0"><channel><item><title>Practice report</title></item></channel></rss>';
+check(parseRssBody($xml,202)[0]['headline']==='Practice report','HTTP 202 with RSS is parsed');
+foreach (['','<html>Unavailable</html>','<rss><channel/></rss>'] as $body) {
+    try { parseRssBody($body,202); $rejected=false; }
+    catch (RuntimeException $e) { $rejected=str_contains($e->getMessage(),'HTTP 202'); }
+    check($rejected,'HTTP 202 without RSS entries rejected');
+}
+try {
+    fetchNewsFeed($source,[],$validators,$notice,fn($url)=>parseRssBody(
+        str_contains($url,'.co.uk') ? '<html>Unavailable</html>' : '',202));
+    $both=false;
+} catch (RuntimeException $e) {
+    $both=str_contains($e->getMessage(),'US HTTP 202 (empty body)') &&
+        str_contains($e->getMessage(),'UK HTTP 202 (not RSS') && !str_contains($e->getMessage(),'Unavailable');
+}
+check($both && $notice===null,'both ESPN failures visible without response content');
 $source['hosts']=['www.espn.com'];
 $attempts=[];
 try { fetchNewsFeed($source,[],$validators,$notice,$fetch); } catch (RuntimeException $e) {}
