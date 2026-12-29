@@ -177,7 +177,8 @@ def get_nfl_players() -> dict:
     import os
     import time
 
-    cache_path = "/tmp/sleeper_players_cache.json"
+    home = os.getenv("DYNASTY_HOME")
+    cache_path = os.path.join(home or "/tmp", "sleeper_players_cache.json")
 
     if os.path.exists(cache_path):
         age = os.path.getmtime(cache_path)

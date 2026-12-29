@@ -1,0 +1,10 @@
+{
+  "username": "your-sleeper-username",
+  "admin": "",
+  "viewer": "",
+  "chat": false,
+  "chat_model": "gpt-5-mini",
+  "analysis": null,
+  "super_bowl_final": {},
+  "sources": {}
+}

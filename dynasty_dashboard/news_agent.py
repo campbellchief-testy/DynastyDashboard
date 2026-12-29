@@ -2,6 +2,10 @@
 
 import concurrent.futures
 import logging
+import json
+import os
+import sqlite3
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
@@ -88,12 +92,33 @@ def run(roster_players: Optional[list[ResolvedPlayer]] = None) -> NewsOutput:
     log.info("News agent starting...")
     all_items: list[NewsItem] = []
     source_status: dict[str, SourceStatus] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(SOURCES)) as executor:
-        futures = [executor.submit(scraper) for _, scraper in SOURCES]
-        for (label, _), future in zip(SOURCES, futures):
-            items, error = future.result()
-            all_items.extend(items)
-            source_status[label] = {"ok": error is None, "error": error, "items": len(items)}
+    home = os.getenv("DYNASTY_HOME")
+    if home:
+        # Explicit local mode never falls back to the legacy scrapers.
+        path = Path(home) / "dashboard.sqlite"
+        connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            row = connection.execute("SELECT payload FROM snapshots WHERE kind='news'").fetchone()
+        finally:
+            connection.close()
+        if not row:
+            raise RuntimeError("Run php app/run.php news first")
+        snapshot = json.loads(row[0])
+        sources = json.loads((Path(home) / "config.json").read_text())["sources"]
+        source_status = {k: v for k, v in snapshot["status"].items() if k in sources}
+        cutoff = datetime.now(timezone.utc).timestamp() - 7 * 86400
+        all_items = [
+            item for item in snapshot["items"]
+            if item["source"] in sources
+            and datetime.fromisoformat(item["published_at"]).timestamp() >= cutoff
+        ]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(SOURCES)) as executor:
+            futures = [executor.submit(scraper) for _, scraper in SOURCES]
+            for (label, _), future in zip(SOURCES, futures):
+                items, error = future.result()
+                all_items.extend(items)
+                source_status[label] = {"ok": error is None, "error": error, "items": len(items)}
 
     news_by_player = cross_reference(all_items)
     result: NewsOutput = {

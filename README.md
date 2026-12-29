@@ -1,5 +1,7 @@
 # Dynasty Dashboard
 
+For the private PHP dashboard, SQLite sync, approved news providers, roster chat and admin jobs, see the [VPS setup guide](app/README.md). The instructions below describe the existing Python pipeline.
+
 [![Tests](https://github.com/lukecampbell-cf/DynastyDashboard/actions/workflows/tests.yml/badge.svg)](https://github.com/lukecampbell-cf/DynastyDashboard/actions/workflows/tests.yml)
 
 An automated pipeline that pulls your Sleeper fantasy football rosters, cross-references
