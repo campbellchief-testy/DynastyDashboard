@@ -177,6 +177,7 @@
   },
   "ESPN": {
     "url": "https://www.espn.com/espn/rss/nfl/news",
+    "hosts": ["www.espn.com", "www.espn.co.uk"],
     "kind": "national"
   },
   "FantasyPros": {

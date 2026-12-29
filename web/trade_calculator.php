@@ -5,6 +5,13 @@ require __DIR__ . '/includes/trade_calculator_data.php';
 
 $view = trade_calculator_view_model(getenv('DASHBOARD_DATA_DIR') ?: __DIR__, $_GET);
 $bootstrapJson = trade_calculator_encode_bootstrap($view);
+$back='./';
+if (is_string($_GET['team']??null) && ctype_digit($_GET['team'])) {
+    $back.='?team='.$_GET['team'];
+    if ($pid=$view['preselect']['playerId']??null) {
+        $back.='&player='.rawurlencode($pid).'#player-'.rawurlencode($pid);
+    }
+}
 
 function trade_calculator_escape(?string $value): string
 {
@@ -30,7 +37,7 @@ function trade_calculator_escape(?string $value): string
       <div class="brand-title">Trade <span>Calculator</span></div>
       <div class="brand-sub">Dynasty HQ<?php echo $view['fetchedAt'] ? ' · values as of ' . trade_calculator_escape(substr($view['fetchedAt'], 0, 10)) : ''; ?></div>
     </div>
-    <div class="header-meta"><a class="back-link" href="./">&larr; Back to dashboard</a></div>
+    <div class="header-meta"><a class="back-link" href="<?=trade_calculator_escape($back)?>">&larr; Back to dashboard</a></div>
   </div>
 </header>
 <main class="main">
@@ -38,7 +45,7 @@ function trade_calculator_escape(?string $value): string
   <div class="error-card"><?php echo trade_calculator_escape($view['loadError']); ?></div>
 <?php else: ?>
   <div class="page-title">Is this trade fair?</div>
-  <div class="page-sub">Add players and picks to each side. Values come from RosterAudit's dynasty market rankings; players marked <em>est.</em> use a FantasyPros-rank-based estimate.</div>
+  <div class="page-sub">Compare players and picks using Roster Audit values. Pick labels show the nearest draft tier reached. Totals use trade points. <em>Est.</em> marks a FantasyPros-based estimate.</div>
 <?php if ($view['preselect']['notFound']): ?>
   <div class="preselect-note">That link asked for a player who isn't in the current directory, so Side A started empty. Search for the player by name to add them.</div>
 <?php endif; ?>

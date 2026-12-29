@@ -104,7 +104,6 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
         for player in players:
             player_store[str(player.get("player_id"))] = canonical_player(player)
         snapshot = build_league_snapshot(league, players)
-        write_json_atomic(SNAPSHOT_DIR / f"{league['league_id']}.json", snapshot, sort_keys=True)
         payload = build_model_payload(league, players)
         league_id = str(league["league_id"])
         if plans.get(league_id):
@@ -171,7 +170,7 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
             pid = str(player.get("player_id"))
             item: AnalysedPlayer = {**player}
             item["reasoning"] = _with_action(player, actions[pid]) if pid in actions else _default(player)
-            item["generated_at"] = now if pid in actions else None
+            item["generated_at"] = cache.get(league_id, {}).get("generated_at") if pid in actions else None
             item["change_status"] = classify_change_status(
                 None,
                 {"news": _news(player), "inj": canonical_player(player)["inj"]},
@@ -181,6 +180,18 @@ def run(sleeper_data: SleeperOutput, news_data: NewsOutput) -> ReasoningOutput:
             )
             result["change_summary"][item["change_status"]] += 1
             analysed.append(item)
+        # Publish just the review for this roster. Keep model timestamps on cache hits.
+        snapshot["review"] = {
+            "username": sleeper_data.get("username"),
+            "checked_at": now,
+            "generated_at": cache.get(league_id, {}).get("generated_at")
+            if analysis_source in {"model", "cache", "stale_cache_after_error"} else None,
+            "source": analysis_source,
+            "overview": analysis["overview"],
+            "actions": {str(p["player_id"]): p["reasoning"] for p in analysed if str(p["player_id"]) in actions},
+            "contracts": {str(p["player_id"]): note for p in analysed if (note := _contract_note(p))},
+        }
+        write_json_atomic(SNAPSHOT_DIR / f"{league_id}.json", snapshot, sort_keys=True)
         buckets = {
             trend: [player for player in analysed if player["reasoning"]["trend"] == trend]
             for trend in ("UP", "DOWN", "WATCH", "NO_ACTION")

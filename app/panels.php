@@ -16,14 +16,15 @@
 <div class="row"><b><?=['drop'=>'Consider dropping','shop'=>'Shop','target'=>'Target'][$kind]?></b>
 <strong><?=h($card['name'])?> · <?=h($card['position'])?></strong>
 <?=$kind==='target'?'Roster '.h($card['roster']):''?>
-<?=h($card['value'])?> · <?=h($card['tier'])?> · <?=$card['source']==='rosteraudit'?'RosterAudit':'FantasyPros estimate'?></div>
+<span><?=h(priceLabel($card))?></span>
+<?php if (defined('DASHBOARD_MOUNT')): ?><a href="<?=h(tradeLink($card['id'],$team['format'],$id))?>">Explore trade ↗</a><?php endif ?></div>
 <?php endforeach ?>
 <?php if (isset($ideas['shop'])): ?><p>Trade bench depth for a thinner position. Start near the listed values and check the latest news before offering.</p><?php endif ?>
 <?php if (isset($ideas['drop'])): ?><p>Only cut this waiver-tier reserve if you need space and have a better replacement.</p><?php endif ?>
 </section>
 <?php endif ?>
 <?php if ($chat): ?>
-<section class="panel" id="chat"><small>OpenAI · <?=h($team['name'])?></small><h2>Ask about this roster</h2>
+<details class="panel" id="chat" <?=(!empty($_SESSION['chat'][$id]) || isset($_SESSION['chatError']))?'open':''?>><summary>Ask about this roster</summary>
 <p>Questions, recent chat, roster, picks, prices and matched headlines are sent to OpenAI. API charges apply.</p>
 <?php foreach ($_SESSION['chat'][$id]??[] as $msg): ?>
 <strong><?=$msg['role']==='user'?'You':'Adviser'?></strong><p class="answer"><?=h($msg['content'])?></p>
@@ -31,5 +32,5 @@
 <?php if (isset($_SESSION['chatError'])): ?><p role="alert"><?=h($_SESSION['chatError'])?></p><?php unset($_SESSION['chatError']); endif ?>
 <form method="post"><?=token()?><input type="hidden" name="team" value="<?=h($id)?>">
 <textarea aria-label="Roster question" name="question" maxlength="1200" placeholder="Who could I trade for a starting RB?"></textarea>
-<button name="ask">Ask adviser</button> <button class="quiet" name="clear">Clear chat</button></form></section>
+<button name="ask">Ask adviser</button> <button class="quiet" name="clear">Clear chat</button></form></details>
 <?php endif ?>

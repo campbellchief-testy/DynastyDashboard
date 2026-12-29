@@ -149,6 +149,14 @@ The trade values job runs the existing RosterAudit agent and refreshes player_di
 
 Dynasty suggestions use 1QB or superflex values. They protect starters, taxi and IR, require at least two spare players above the positional minimum, and consider only priced waiver-tier RosterAudit players for cuts. A suggested swap targets a thinner position on a different roster within 15% of the outgoing value. Check injuries, lineup rules, flex needs and market demand before acting. There are no write calls to Sleeper.
 
+## Player reviews and trade values
+
+After the update, run Roster analysis once from Admin. Expand a player in the roster to see the latest league-specific action, contract, depth and news. Each snapshot in agent-data/league_snapshots belongs to one username, season and league. The application checks current roster membership before displaying it. Quiet leagues make no model request. The league model picks up to eight actionable players. When chat is enabled, Get AI review requests a separate billable review for that player and roster, saved in the current session. Expanding a row is free.
+
+Pick equivalents use the highest draft pick threshold reached in the league’s format. A player below the least expensive pick is labelled accordingly. Unpriced players have no reliable equivalent. Explore trade loads the player on Side A in the correct format. The calculator keeps the point values for arithmetic and withholds a verdict until both sides have priced assets. Back to dashboard returns to that team and player.
+
+A partial news refresh reports source counts, a warning and the cached entry count. A complete outage still fails. The built-in ESPN feed can use the official UK feed if the primary feed is unavailable. A custom hosts list excluding www.espn.co.uk disables that fallback. The importer keeps the same source permissions, honours HTTP client errors and keeps only eligible entries from the last seven days.
+
 ## Approve news providers
 
 The example configuration enables the RSS catalogue in `app/feeds.json`. It includes the 32 team sites, Pro Football Rumors, NFL Trade Rumors, Yahoo Sports, CBS Sports, ESPN and FantasyPros. Existing installations can opt in with `"rss_catalog": true`. Set it to false for a custom allowlist only. Verify your right to store and display content before use. RotoWire is excluded.

@@ -4,7 +4,12 @@ ini_set('display_errors','0');
 require_once dirname(__DIR__).'/core.php';
 require dirname(__DIR__).'/roster.php';
 require dirname(__DIR__).'/chat.php';
-header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+if (!defined('DASHBOARD_MOUNT') && isset($_GET['theme'])) {
+    header('Content-Type: text/css');
+    readfile(dirname(__DIR__,2).'/web/predictions/assets/predictions.css');
+    exit;
+}
+header("Content-Security-Policy: default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
@@ -35,19 +40,36 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         if (!$team) { http_response_code(404); exit; }
         $history=$_SESSION['chat'][$id]??[];
         $question=redactKey(trim((string)($_POST['question']??'')));
+        $focus=(string)($_POST['focus']??'');
+        if ($focus!=='') {
+            if (!in_array($focus,array_map('strval',$team['players']),true)) { http_response_code(404); exit; }
+            $question='Review roster player ID '.$focus.' in this league. In under 100 words, explain his role, alternatives on this roster and a concrete decision. Use pick equivalents for value.';
+            $history=[];
+        }
         if (isset($_POST['clear'])) unset($_SESSION['chat'][$id]);
         elseif (!$question || strlen($question)>1200) $_SESSION['chatError']='Enter a question up to 1,200 bytes.';
         elseif (($_SESSION['lastAsk']??0)>time()-10) $_SESSION['chatError']='Wait ten seconds between questions.';
         else {
             $_SESSION['lastAsk']=time();
             try {
-                $answer=ask(chatInput($team,$history,$question,directoryValues()));
-                $history[]=['role'=>'user','content'=>$question];
-                $history[]=['role'=>'assistant','content'=>$answer];
-                $_SESSION['chat'][$id]=array_slice($history,-8);
+                $answer=ask(chatInput($team,$history,$question,directoryValues(),$focus));
+                if ($focus!=='') {
+                    $_SESSION['reviews'][$id][$focus]=['answer'=>$answer,'time'=>time(),'players'=>$team['players']];
+                } else {
+                    $history[]=['role'=>'user','content'=>$question];
+                    $history[]=['role'=>'assistant','content'=>$answer];
+                    $_SESSION['chat'][$id]=array_slice($history,-8);
+                }
             } catch (Throwable $e) {
                 $_SESSION['chatError']='No answer received. Check the API key, model and quota.';
             }
+        }
+        if ($focus!=='') {
+            if (isset($_SESSION['chatError'])) {
+                $_SESSION['reviewError']=$_SESSION['chatError'];
+                unset($_SESSION['chatError']);
+            }
+            home('?team='.urlencode($id).'&player='.urlencode($focus).'#player-'.rawurlencode($focus));
         }
         home('?team='.urlencode($id).'#chat');
     }
@@ -81,16 +103,19 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 ?>
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dynasty Dashboard</title><link rel="stylesheet" href="style.css">
-<body><header><nav><a class="brand" href="./"><b>DD</b> Dynasty Dashboard</a>
+<title>Team dashboard · Dynasty HQ</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="<?=defined('DASHBOARD_MOUNT')?'predictions/assets/predictions.css':'?theme'?>">
+<link rel="stylesheet" href="style.css?v=3">
+<body><header class="site-header"><div class="header-inner"><a class="header-brand" href="./"><span class="brand-title">Dynasty <span>HQ</span></span><span class="brand-sub">Team dashboard</span></a><nav class="header-meta">
 <?php if ($role): ?><a href="./">Teams</a>
-<?php if (defined('DASHBOARD_MOUNT')): ?><a href="trade_calculator.php">Trade calculator</a><a href="predictions/">Predictions</a><?php endif ?>
+<?php if (defined('DASHBOARD_MOUNT')): ?><a href="trade_calculator.php<?=isset($_GET['team']) && is_string($_GET['team']) && ctype_digit($_GET['team'])?'?team='.$_GET['team']:''?>">Trade calculator</a><a href="predictions/">Predictions</a><?php endif ?>
 <?php if (is_file($report)): ?><a href="?report">Analysis</a><?php endif ?>
 <?php if ($role==='admin'): ?><a href="?admin">Admin</a><?php endif ?>
-<form method="post"><?=token()?><button class="quiet" name="logout">Sign out</button></form><?php endif ?></nav></header>
-<main>
+<form method="post"><?=token()?><button class="quiet" name="logout">Sign out</button></form><?php endif ?></nav></div></header>
+<main class="main">
 <?php if (!$role): ?>
-<form class="login panel" method="post"><?=token()?><small>Private access</small><h1>Welcome back</h1>
+<form class="login login-panel panel stack-form" method="post"><?=token()?><small>Private access</small><h1>Welcome back</h1>
 <label>Password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
 <p role="alert"><?=h($error)?></p><button>Open dashboard →</button></form>
 <?php elseif (isset($_GET['admin']) && $role==='admin'): ?>
@@ -109,7 +134,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <p>Pause a feed to stop collecting and using its stories. Permissions are managed in private configuration.</p>
 <?php $paused=snapshot('paused_sources'); $status=snapshot('news')['status']??[]; if (!$cfg['sources']): ?>No sources approved.<?php endif ?>
 <?php foreach ($cfg['sources'] as $label=>$source): $s=$status[$label]??[]; ?>
-<div class="row"><strong><?=h($label)?></strong><?=h($s['error']??(isset($s['items'])?'Ready':'Waiting'))?> · <?=h($s['items']??0)?> entries
+<div class="row"><strong><?=h($label)?></strong><?=h($s['error']??$s['notice']??(isset($s['items'])?'Ready':'Waiting'))?> · <?=h($s['items']??0)?> entries
 <span><?=h(implode(' · ',array_filter(['Display','Roster AI','Chat','Predictions'],fn($use)=>sourceAllows($source,$use))))?></span>
 <?php if (($source['enabled']??true)===true): ?>
 <form method="post"><?=token()?><input type="hidden" name="source" value="<?=h($label)?>">
@@ -132,11 +157,16 @@ $times=query('SELECT kind,updated FROM snapshots')->fetchAll(PDO::FETCH_KEY_PAIR
 <?php if (!$team): ?><h1>Team dashboard</h1><p>No team loaded. Run a team refresh or select Teams.</p>
 <?php else:
 $directory=directoryValues();
+$review=rosterReview($id,$team);
+$selected=(string)($_GET['player']??'');
+$depth=[];
 $ideas=shortlist($team,$directory);
 $history=snapshot('pick_history')[$id]['events']??[];
 $players=[];
 foreach ($team['players'] as $pid) {
     $p=query('SELECT * FROM players WHERE id=?',[$pid])->fetch() ?: ['name'=>"Player $pid",'team'=>'','pos'=>'','status'=>''];
+    $p['id']=(string)$pid;
+    $depth[$p['pos']][]=$p['name'];
     $p['starter']=in_array($pid,$team['starters']);
     $p['value']=$team['dynasty'] ? ($directory[$pid]['values'][$team['format']]??null) : null;
     $p['role']=in_array($pid,$team['reserve'])?'IR':(in_array($pid,$team['taxi'])?'Taxi':($p['starter']?'Starter':'Bench'));
@@ -149,36 +179,84 @@ foreach ($news['items']??[] as $item) {
 
     if (isset($item['player_id']) ? in_array($item['player_id'],$team['players']) : in_array($item['player_name'],$names,true)) {
         $stories[$item['url']]=$item;
-        $mentions[$item['player_name']]??=$item;
+        $mentions[$item['player_id']??$item['player_name']]??=$item;
     } else $other[$item['url']]=$item;
 }
 ?>
-<small><?=h($data['year'])?> · <?=$data['off']?'Offseason':'Season'?> · <?=count($teams)?> leagues</small>
-<h1><?=h($team['name'])?></h1>
-<div class="actions"><?php foreach ($teams as $key=>$entry): ?>
-<a class="pill <?=$id==(string)$key?'active':''?>" href="?team=<?=urlencode((string)$key)?>"><?=h($entry['name'])?></a>
-<?php endforeach ?></div>
-<section class="hero">
-<?php if (!$data['off']): ?><div><small>Record · W–L–T</small><strong><?=h($team['record'])?></strong></div>
-<div><small>Roster</small><strong><?=count($players)?></strong></div><div><small>Team stories</small><strong><?=count($stories)?></strong></div>
-<?php elseif (!$team['boards']): ?>No upcoming draft published for <?=h($data['year'])?>.
+<section class="hero team-heading">
+<div><p class="eyebrow"><?=h($data['year'])?> · <?=$data['off']?'Offseason':'Season'?> · <?=$team['dynasty']?'Dynasty':'Redraft'?> · <?=$team['format']==='sf'?'Superflex':'1QB'?></p>
+<h1><?=h($team['name'])?></h1></div>
+<form class="switcher" method="get"><label for="league">Switch league · <?=count($teams)?></label>
+<div><select id="league" name="team"><?php foreach ($teams as $key=>$entry): ?>
+<option value="<?=h($key)?>" <?=$id===(string)$key?'selected':''?>><?=h($entry['name'])?></option>
+<?php endforeach ?></select><button>Go</button></div></form></section>
+<?php if (!$data['off']): ?>
+<section class="statline">
+<div><small>Record · W–L–T</small><strong><?=h($team['record'])?></strong></div>
+<div><small>Roster</small><strong><?=count($players)?></strong></div>
+<div><small>Starters</small><strong><?=count(array_filter($players,fn($p)=>$p['starter']))?></strong></div>
+<div><small>Team stories</small><strong><?=count($stories)?></strong></div>
+</section>
+<?php else: ?><section class="panel draft"><h2>Draft capital</h2>
+<?php if (!$team['boards']): ?><p>No upcoming draft published for <?=h($data['year'])?>.</p>
 <?php else: foreach ($team['boards'] as $board): ?>
-<div><small><?=h($board['title'])?></small><div class="actions">
+<small><?=h($board['title'])?></small><div class="actions">
 <?php if (!$board['picks']): ?>No picks held.<?php endif ?>
 <?php foreach ($board['picks'] as $pick): ?><div class="pick"><b><?=h($pick['slot']?sprintf('%d.%02d',$pick['round'],$pick['slot']):'R'.$pick['round'].' · TBD')?></b><?=h($pick['from'])?></div><?php endforeach ?>
-</div></div><?php endforeach; endif ?></section>
-<p>Teams updated <?=gmdate('M j, H:i',$times['teams'])?> UTC · News <?=isset($times['news'])?gmdate('M j, H:i',$times['news']).' UTC':'pending'?></p>
-<?php require dirname(__DIR__).'/panels.php'; ?>
-<div class="grid"><section class="panel"><h2>Roster</h2>
-<?php foreach ($players as $p): $story=$mentions[$p['name']]??null; ?>
-<div class="row"><b><?=h($p['pos'])?></b><strong><?=h($p['name'])?></strong>
-<span><?=h($p['team'])?> · <?=h($p['role'])?></span><?=h($p['status'])?>
-<?php if (($p['value']['value']??0)>0): ?><span><?=h($p['value']['tier'])?> · <?=h($p['value']['value'])?><?=$p['value']['source']==='rosteraudit'?'':' est.'?></span><?php endif ?>
-<?php if ($story): ?><a href="<?=h($story['url'])?>">News ↗</a><?php endif ?></div>
-<?php endforeach ?></section>
-<aside class="panel"><small>Last 7 days · ranked by relevance and age</small><?php foreach (['Team news'=>$stories,'Around the NFL'=>array_diff_key($other,$stories)] as $heading=>$feed): ?>
+</div><?php endforeach; endif ?></section><?php endif ?>
+<div class="grid">
+<section class="panel squad"><div class="section-heading"><h2>Roster</h2><span class="count-pill"><?=count($players)?> players</span></div>
+<p class="panel-copy">Select a player for their roster fit<?=$team['dynasty']?', pick value and trade options':''?>.</p>
+<?php if (!empty($review['overview'])): ?>
+<div class="outlook"><small><?=!empty($review['generated_at'])?'AI outlook':'Roster update'?> · <?=gmdate('M j, H:i',strtotime($review['generated_at']??$review['checked_at']))?> UTC</small>
+<?php if ($review['source']==='stale_cache_after_error'): ?><p>Refresh failed. Showing an older review.</p><?php endif ?>
+<?=h($review['overview'])?></div>
+<?php elseif (($review['source']??'')==='changed'): ?><p>Roster changed. Refresh roster analysis for updated recommendations.</p><?php endif ?>
+<?php $group=null; foreach ($players as $p):
+$pid=$p['id'];
+$story=$mentions[$pid]??$mentions[$p['name']]??null;
+$action=$review['actions'][$pid]??null;
+$personal=$_SESSION['reviews'][$id][$pid]??null;
+if (($personal['players']??null)!==$team['players']) $personal=null;
+if ($group!==$p['starter']): $group=$p['starter']; ?>
+<div class="category"><small><?=$group?'Starters':'Reserves'?></small><?php if ($team['dynasty']): ?><small>Pick equivalent</small><?php endif ?></div>
+<?php endif ?>
+<details class="athlete" id="player-<?=h($pid)?>" <?=$selected===$pid?'open':''?>>
+<summary>
+<span class="position-tag pos-<?=h($p['pos'])?>"><?=h($p['pos'])?></span>
+<span class="athlete-name"><strong><?=h($p['name'])?></strong><span><?=h(implode(' · ',array_filter([$p['team'],$p['role'],$p['status']])))?></span></span>
+<?php if ($action): ?><span class="signal <?=h($action['trend'])?>"><?=h($action['trend'])?></span><?php elseif ($story): ?><span class="signal">News</span><?php endif ?>
+<?php if ($team['dynasty']): ?><span class="round"><?=h(priceLabel($p['value']))?></span><?php endif ?>
+</summary>
+<div class="scout">
+<small><?=h($team['name'])?> · <?=h($p['role'])?></small>
+<?php if ($action): ?><h3><?=h($action['recommendation'])?></h3>
+<p><?=h($action['summary'])?></p>
+<small>AI review · <?=h($action['confidence'])?> confidence · <?=gmdate('M j, H:i',strtotime($review['generated_at']??$review['checked_at']))?> UTC</small>
+<?php elseif (!$personal): ?><p><?=match($review['source']??'') {
+    'model','cache','quiet'=>'No individual action flagged in the latest roster review.',
+    'error_fallback','stale_cache_after_error'=>'The latest AI review was unavailable.',
+    default=>'No current review. Run Roster analysis in Admin to update this team.',
+}?></p><?php endif ?>
+<?php if ($personal): ?><small>Personal review · <?=gmdate('M j, H:i',$personal['time'])?> UTC</small><p class="answer"><?=h($personal['answer'])?></p><?php endif ?>
+<?php if ($selected===$pid && isset($_SESSION['reviewError'])): ?><p role="alert"><?=h($_SESSION['reviewError'])?></p><?php unset($_SESSION['reviewError']); endif ?>
+<p><b><?=h($p['pos'])?> depth</b> · <?=h(implode(', ',array_diff($depth[$p['pos']],[$p['name']])) ?: 'No other player at this position')?></p>
+<?php if (isset($review['contracts'][$pid])): ?><p><?=h($review['contracts'][$pid])?> · Over The Cap</p><?php endif ?>
+<?php if ($story): ?><a class="story" href="<?=h($story['url'])?>"><?=h($story['headline'])?> ↗</a><?php endif ?>
+<div class="actions">
+<?php if ($team['dynasty'] && defined('DASHBOARD_MOUNT') && isset($directory[$pid])): ?>
+<a class="pill" href="<?=h(tradeLink($pid,$team['format'],$id))?>">Explore trade ↗</a><?php endif ?>
+<?php if ($chat): ?><form method="post"><?=token()?><input type="hidden" name="team" value="<?=h($id)?>">
+<button name="focus" value="<?=h($pid)?>"><?=$personal?'Refresh':'Get'?> AI review</button></form><?php endif ?>
+</div>
+<?php if ($chat): ?><p class="fine">AI reviews send this roster and approved news to OpenAI. API charges apply.</p><?php endif ?>
+</div></details>
+<?php endforeach ?>
+<p class="fine">Teams updated <?=gmdate('M j, H:i',$times['teams'])?> UTC · News <?=isset($times['news'])?gmdate('M j, H:i',$times['news']).' UTC':'pending'?></p>
+</section>
+<aside><?php require dirname(__DIR__).'/panels.php'; ?><section class="panel"><small>Last 7 days · ranked by relevance and age</small><?php foreach (['Team news'=>$stories,'Around the NFL'=>array_diff_key($other,$stories)] as $heading=>$feed): ?>
 <h2><?=$heading?></h2><?php if (!$feed): ?><p>No matching stories in the last seven days.</p><?php endif ?>
 <?php foreach (array_slice($feed,0,10) as $item): ?>
 <a class="story" href="<?=h($item['url'])?>"><small><?=h($item['source'])?> · <?=h(storyAge($item))?></small><?=h($item['headline'])?> ↗</a>
-<?php endforeach; endforeach ?></aside></div>
+<?php endforeach; endforeach ?></section></aside></div>
 <?php endif; endif ?></main><footer class="site-footer">Values by <a href="https://rosteraudit.com">RosterAudit.com</a></footer></body></html>

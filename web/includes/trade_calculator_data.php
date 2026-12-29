@@ -57,9 +57,9 @@ function trade_calculator_view_model(string $dataDir, array $query): array
     $tradeValues = trade_calculator_load_json($dataDir . '/trade_values.json');
     $loadError = null;
     if ($directory === null) {
-        $loadError = 'player_directory.json not found or unreadable at ' . $dataDir . ' — run the full pipeline at least once first.';
+        $loadError = 'player_directory.json not found or unreadable — run the full pipeline at least once first.';
     } elseif ($tradeValues === null) {
-        $loadError = 'trade_values.json not found or unreadable at ' . $dataDir . ' — run the trade-value step or full pipeline at least once first.';
+        $loadError = 'trade_values.json not found or unreadable — run the trade-value step or full pipeline at least once first.';
     }
     $players = $directory === null ? ['sf' => [], '1qb' => []] : trade_calculator_build_player_pool($directory);
     $pickTiers = $tradeValues === null ? ['sf' => [], '1qb' => []] : trade_calculator_build_pick_tiers($tradeValues);

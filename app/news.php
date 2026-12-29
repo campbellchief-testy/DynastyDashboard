@@ -53,7 +53,7 @@ function rssNews(string $url,array $previous=[],?array &$validators=null): ?arra
     if (isset($previous['last-modified'])) $headers[]='If-Modified-Since: '.$previous['last-modified'];
     $body=download($url,8000000,$headers,$validators);
     if ($body==='' && $headers) return null;
-    $xml = simplexml_load_string($body,SimpleXMLElement::class,LIBXML_NONET|LIBXML_NOCDATA);
+    $xml = simplexml_load_string($body,SimpleXMLElement::class,LIBXML_NONET|LIBXML_NOCDATA|LIBXML_NOERROR|LIBXML_NOWARNING);
     if (!$xml || !isset($xml->channel)) throw new RuntimeException('Expected RSS 2.0');
     $items=[];
     foreach ($xml->channel->item as $item) {
@@ -61,6 +61,28 @@ function rssNews(string $url,array $previous=[],?array &$validators=null): ?arra
             'body'=>strip_tags((string)$item->description)];
     }
     return $items;
+}
+
+// Restrict the alternate endpoint to the two explicit ESPN catalogue hosts.
+function fetchNewsFeed(array $source,array $previous,?array &$validators,?string &$notice,?callable $fetch=null): ?array
+{
+    $notice=null;
+    $fetch??='rssNews';
+    $primary='https://www.espn.com/espn/rss/nfl/news';
+    if ($source['url']!==$primary || !in_array('www.espn.co.uk',$source['hosts']??[],true)) {
+        return $fetch($source['url'],$previous,$validators);
+    }
+    try {
+        $raw=$fetch($primary,$previous,$validators);
+        if ($raw===[]) throw new RuntimeException('Empty feed');
+        return $raw;
+    } catch (RuntimeException $e) {
+        // Respect refusals and rate limits. Never follow arbitrary redirects.
+        if (preg_match('/HTTP 4[0-9]{2}$/',$e->getMessage())) throw $e;
+        $validators=null;
+        $notice=$e->getMessage().' · using ESPN UK';
+        return $fetch('https://www.espn.co.uk/espn/rss/nfl/news',[]);
+    }
 }
 
 function nameKey(string $text): string
@@ -72,7 +94,7 @@ function articleTime(string $url,string $published,int $now): int|false
 {
     $date=strtotime(trim($published));
     // ESPN sometimes labels a UTC wall clock EST/EDT. Correct only impossible future times.
-    if ($date>$now+300 && parse_url($url,PHP_URL_HOST)==='www.espn.com' &&
+    if ($date>$now+300 && in_array(parse_url($url,PHP_URL_HOST),['www.espn.com','www.espn.co.uk'],true) &&
         preg_match('/ E[SD]T$/',trim($published))) {
         $utc=strtotime(preg_replace('/ E[SD]T$/',' UTC',trim($published)));
         if ($utc && $utc<=$now) return $utc;
@@ -120,10 +142,11 @@ function updateNews(): string
             }
         }
         $key=$source['url']??'';
+        $notice=null;
         $previous=$retained ? ($old['validators'][$key]??[]) : [];
         try {
             $raw=match ($source['type']) {
-                'rss'=>rssNews($source['url'],$previous,$validators[$key]),
+                'rss'=>fetchNewsFeed($source,$previous,$validators[$key],$notice),
                 'mcp'=>mcpNews($source),
                 default=>throw new RuntimeException('Unknown source type'),
             };
@@ -133,14 +156,26 @@ function updateNews(): string
                 $status[$label]=['ok'=>true,'error'=>null,'items'=>count($retained)];
                 continue;
             }
+            if ($notice) unset($validators[$key]);
             $batch=[];
+            $invalid=$expired=$unapproved=0;
             foreach (array_slice($raw,0,500) as $item) {
                 $url=trim($item['url']??'');
                 $headline=trim(strip_tags($item['headline']??''));
                 $date=articleTime($source['url']??'', $item['published_at']??'',time());
-                if (!$headline || strlen($headline)>600 || !$date || $date<time()-604800 || $date>time()+300 ||
-                    !filter_var($url,FILTER_VALIDATE_URL) || parse_url($url,PHP_URL_SCHEME)!=='https' ||
-                    !in_array(strtolower(parse_url($url,PHP_URL_HOST)??''),$source['hosts'],true)) continue;
+                if (!$headline || strlen($headline)>600 || !$date || !filter_var($url,FILTER_VALIDATE_URL)) {
+                    $invalid++;
+                    continue;
+                }
+                if ($date<time()-604800 || $date>time()+300) {
+                    $expired++;
+                    continue;
+                }
+                if (parse_url($url,PHP_URL_SCHEME)!=='https' ||
+                    !in_array(strtolower(parse_url($url,PHP_URL_HOST)??''),$source['hosts'],true)) {
+                    $unapproved++;
+                    continue;
+                }
                 $text=nameKey($headline.' '.substr($item['body']??'',0,1500));
                 $matches=[];
                 if (isset($names[nameKey($item['player_name']??'')])) {
@@ -149,9 +184,9 @@ function updateNews(): string
                     $words=explode(' ',$text);
                     foreach ($words as $i=>$word) {
                         for ($n=4;$n>=2;$n--) {
-                            $key=implode(' ',array_slice($words,$i,$n));
-                            if (isset($names[$key])) {
-                                $matches[]=$names[$key];
+                            $phrase=implode(' ',array_slice($words,$i,$n));
+                            if (isset($names[$phrase])) {
+                                $matches[]=$names[$phrase];
                                 break;
                             }
                         }
@@ -168,27 +203,39 @@ function updateNews(): string
                     // Preserve an earlier ESPN correction once the labelled wall time catches up.
                     $published=gmdate('c',$date);
                     $prior=$retained[$url.'|'.$name]??null;
-                    if ($prior && $prior['headline']===$headline && parse_url($url,PHP_URL_HOST)==='www.espn.com') {
+                    if ($prior && $prior['headline']===$headline && in_array(parse_url($url,PHP_URL_HOST),['www.espn.com','www.espn.co.uk'],true)) {
                         $published=min($published,$prior['published_at']);
                     }
                     $batch[$url.'|'.$name]=['player_id'=>$pid,'direct'=>$direct,'event'=>eventType($headline),'source'=>$label,'player_name'=>$name,'headline'=>$headline,'url'=>$url,
                         'published_at'=>$published,'scraped_at'=>gmdate('c')];
                 }
             }
-            if (!$batch) throw new RuntimeException('No valid recent articles');
+            if (!$batch) throw new RuntimeException($raw
+                ? "No usable articles ($expired outside date window, $unapproved unapproved links, $invalid invalid)"
+                : 'Empty feed');
             $items += $batch + $retained;
-            $status[$label]=['ok'=>true,'error'=>null,'items'=>count($batch)];
+            $status[$label]=['ok'=>true,'error'=>null,'items'=>count($batch),'notice'=>$notice];
         } catch (Throwable $e) {
             $items+=$retained;
             $count=count($retained);
             unset($validators[$key]);
-            $status[$label]=['ok'=>false,'error'=>$e->getMessage(),'items'=>$count];
+            $reason=$e instanceof RuntimeException ? $e->getMessage() : 'Invalid source response';
+            $status[$label]=['ok'=>false,'error'=>$reason,'items'=>$count];
         }
     }
     usort($items,fn($a,$b)=>[$b['published_at'],$b['url']] <=> [$a['published_at'],$a['url']]);
     saveSnapshot('news',compact('items','status','validators'));
     if (!$sources) throw new RuntimeException('No approved news sources configured');
-    $failed=array_keys(array_filter($status,fn($s)=>!$s['ok']));
-    if ($failed) throw new RuntimeException('Check sources: '.implode(', ',$failed));
-    return count($items).' news entries';
+    if (!$status) return 'No active news sources';
+    $summaryNotes=$warnings=[];
+    foreach ($status as $label=>$s) {
+        if (!empty($s['notice'])) $summaryNotes[]=$label.' — '.$s['notice'];
+        if (!$s['ok']) $warnings[]=$label.' — '.$s['error'].' ('.$s['items'].' cached)';
+    }
+    $ready=count($status)-count($warnings);
+    $summary=count($items).' news entries · '.$ready.'/'.count($status).' sources ready';
+    if ($summaryNotes) $summary.=' · '.implode(' · ',$summaryNotes);
+    if ($warnings) $summary.=' · Warning · '.implode(' · ',$warnings);
+    if (!$ready) throw new RuntimeException($summary);
+    return $summary;
 }

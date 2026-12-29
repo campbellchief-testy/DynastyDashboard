@@ -180,7 +180,7 @@ def build_player_directory(all_players: dict, rosteraudit_data: dict, fp_ranking
             ra_entry = ra_players[fmt].get(sleeper_id)
             if ra_entry and ra_entry.get("value") is not None:
                 value = float(ra_entry["value"])
-                tier = ra_entry.get("tier")
+                tier = trade_value_agent.trade_value_label(value, ra_tier_charts[fmt])
                 source = "rosteraudit"
             elif c["fp_rank"] is not None and calibration:
                 value = estimate_value_from_rank(c["fp_rank"], calibration)

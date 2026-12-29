@@ -30,7 +30,7 @@ mkdir($dir,0700);
 putenv("DYNASTY_HOME=$dir");
 file_put_contents("$dir/config.json",json_encode(['username'=>'demo','chat'=>true,
     'admin'=>password_hash('admin-test',PASSWORD_DEFAULT),'viewer'=>password_hash('viewer-test',PASSWORD_DEFAULT),
-    'sources'=>['Mock'=>['ai_allowed'=>true,'chat_allowed'=>true,'predictions_allowed'=>true,'kind'=>'team','type'=>'mcp','command'=>[PHP_BINARY,__FILE__,'mock'],'hosts'=>['news.example'],'tool'=>'nfl']]]));
+    'sources'=>['Offline'=>['type'=>'mcp','command'=>['relative'],'hosts'=>['news.example']],'Mock'=>['ai_allowed'=>true,'chat_allowed'=>true,'predictions_allowed'=>true,'kind'=>'team','type'=>'mcp','command'=>[PHP_BINARY,__FILE__,'mock'],'hosts'=>['news.example'],'tool'=>'nfl']]]));
 $year=(int)gmdate('Y');
 $phase='regular';
 $trades=[['season'=>$year,'round'=>1,'roster_id'=>1,'owner_id'=>2],['season'=>$year,'round'=>2,'roster_id'=>2,'owner_id'=>1]];
@@ -67,6 +67,13 @@ foreach ([1,2,3,4,5,6] as $id) {
 updatePlayers($players);
 $ideas=shortlist($team,$directory);
 check(array_column($ideas,'id')===['3','4','6'],'drop, shop and opponent target with taxi and starters protected');
+$summary=updateNews();
+check(str_contains($summary,'1/2 sources ready') && str_contains($summary,'Offline') &&
+    !snapshot('news')['status']['Offline']['ok'],'one failed feed gives a warning and keeps the other sources');
+saveSnapshot('paused_sources',['Mock'=>true]);
+try { updateNews(); $failed=false; } catch (RuntimeException $e) { $failed=str_contains($e->getMessage(),'0/1 sources ready'); }
+check($failed,'all feeds failing still fails the job');
+saveSnapshot('paused_sources',[]);
 updateNews();
 check(count(snapshot('news')['items'])===1 && snapshot('news')['items'][0]['player_name']==='Test Player','MCP, host filtering, recency, deduplication and player matching');
 $original=snapshot('news');
@@ -88,9 +95,41 @@ saveSnapshot('paused_sources',[]);
 saveSnapshot('news',$original);
 check(eventType('Test Player could start')==='speculation','speculation excluded');
 check(articleTime('https://www.espn.com/espn/rss/nfl/news','Tue, 29 Dec 2026 16:00:00 EST',strtotime('2026-12-29 17:00 UTC'))===strtotime('2026-12-29 16:00 UTC'),'ESPN timestamp correction');
+$source=json_decode(file_get_contents(__DIR__.'/feeds.json'),true)['ESPN'];
+$attempts=[];
+$fetch=function ($url,$headers,?array &$validators=null) use (&$attempts) {
+    $attempts[]=[$url,$headers];
+    if (count($attempts)===1) throw new RuntimeException('HTTP 503');
+    return [['headline'=>'Recovered']];
+};
+$validators=['etag'=>'old'];
+$notice=null;
+$raw=fetchNewsFeed($source,$validators,$validators,$notice,$fetch);
+check($raw[0]['headline']==='Recovered' && $validators===null &&
+    $attempts[1]===['https://www.espn.co.uk/espn/rss/nfl/news',[]],'ESPN alternate feed uses no primary validators');
+$source['hosts']=['www.espn.com'];
+$attempts=[];
+try { fetchNewsFeed($source,[],$validators,$notice,$fetch); } catch (RuntimeException $e) {}
+check(count($attempts)===1,'explicit ESPN host restriction prevents alternate requests');
+$chart=[['label'=>'Mid 1st','min_value'=>2675],['label'=>'Late 4th','min_value'=>138]];
+check(roundTier(2675,$chart)==='Mid 1st' && roundTier(19,$chart)==='Waiver / Deep Stash' &&
+    priceLabel(['tier'=>'7','value'=>19])==='Unpriced','pick floors and legacy raw tier suppression');
+check(tradeLink('829','1qb','77')==='trade_calculator.php?player=829&format=1qb&team=77','preselect player and league format');
+putenv("DASHBOARD_DATA_DIR=$dir");
+mkdir("$dir/league_snapshots");
+$fixture=['league'=>['id'=>'77','season'=>$team['season']],
+    'roster'=>array_map(fn($pid)=>['id'=>(string)$pid],$team['players']),
+    'review'=>['username'=>'demo','actions'=>['1'=>['summary'=>'Start']]]];
+file_put_contents("$dir/league_snapshots/77.json",json_encode($fixture));
+check(rosterReview('77',$team)['actions']['1']['summary']==='Start' &&
+    !rosterReview('78',$team) && !rosterReview('77',['season'=>2001]+$team) &&
+    rosterReview('77',['players'=>[2,3,4,5,6]]+$team)['source']==='changed','reviews stay with their league, season and roster');
+unlink("$dir/league_snapshots/77.json");
+rmdir("$dir/league_snapshots");
 putenv('OPENAI_API_KEY=sk-test-only-sentinel');
 $payload=chatInput($team,[],'What changed?',$directory);
 $data=json_decode(substr($payload['input'][0]['content'],11),true);
+check($data['roster'][0]['id']==='1' && $data['roster'][0]['price']==='Mid 1st','AI player identity and pick labels');
 check(count($data['roster'])===5 && count($data['news'])===1 && !$payload['store'] && !isset($data['rosters']),'chat scope');
 check(!str_contains(json_encode($payload),chatKey()) && redactKey('test '.chatKey())==='test [redacted]','secret absent from chat body and filtered from output');
 check(chatAnswer(['output'=>[['type'=>'reasoning'],['content'=>[['type'=>'output_text','text'=>'Hold']]]]])==='Hold','chat response');

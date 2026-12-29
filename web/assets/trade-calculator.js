@@ -32,12 +32,21 @@ function assetValue(entry) {
   return tier ? tier.min_value : 0;
 }
 
+function pickEquivalent(value) {
+  const chart = currentPickTiers();
+  if (!value) return 'Unpriced';
+  if (!chart.length) return 'No pick chart';
+  const tier = chart.find(t => value >= t.min_value);
+  if (!tier) return 'Below ' + chart[chart.length - 1].label.toLowerCase();
+  return tier.label === 'Elite' ? '1.01 or more' : tier.label;
+}
+
 function assetLabel(entry) {
   if (entry.type === 'player') {
     const p = currentPlayers()[entry.id];
     if (!p) return { name: 'Unknown player', meta: 'not valued in this format' };
     const estimated = p.source === 'fantasypros_estimate' ? ' · est.' : '';
-    return { name: p.name, meta: `${p.position} · ${p.team}${estimated}` };
+    return { name: p.name, meta: `${p.position} · ${p.team} · ${pickEquivalent(p.value)}${estimated}` };
   }
   return { name: entry.label, meta: 'Draft pick' };
 }
@@ -115,9 +124,10 @@ function updateVerdict() {
   document.getElementById('bar-A').style.width = combined > 0 ? (totalA / combined * 100) + '%' : '50%';
   document.getElementById('bar-B').style.width = combined > 0 ? (totalB / combined * 100) + '%' : '50%';
 
-  if (sides.A.length === 0 && sides.B.length === 0) {
+  const missing = [...sides.A, ...sides.B].some(entry => assetValue(entry) <= 0);
+  if (missing || !sides.A.length || !sides.B.length) {
     badge.className = 'verdict-badge verdict-empty';
-    badge.textContent = 'Add assets to both sides';
+    badge.textContent = missing ? 'Remove unpriced assets to compare' : 'Add assets to both sides';
     detail.textContent = '';
     btaBox.style.display = 'none';
     return;
@@ -191,7 +201,7 @@ function wireSearch(side) {
       row.className = 'search-result-row';
       const estimated = p.source === 'fantasypros_estimate' ? ' · est.' : '';
       row.innerHTML = `<span><span class="search-result-name">${escapeHtml(p.name)}</span>` +
-        `<span class="search-result-meta"> ${escapeHtml(p.position)} · ${escapeHtml(p.team)}${estimated}</span></span>` +
+        `<span class="search-result-meta"> ${escapeHtml(p.position)} · ${escapeHtml(p.team)} · ${escapeHtml(pickEquivalent(p.value))}${estimated}</span></span>` +
         `<span class="search-result-value">${Math.round(p.value)}</span>`;
       row.addEventListener('click', () => {
         addAsset(side, { type: 'player', id });
@@ -212,6 +222,10 @@ function wireSearch(side) {
 
 function switchFormat(fmt) {
   activeFormat = fmt;
+  for (const side of ['A', 'B']) {
+    document.getElementById('results-' + side).classList.remove('open');
+    document.getElementById('search-' + side).value = '';
+  }
   document.getElementById('fmt-sf').classList.toggle('active', fmt === 'sf');
   document.getElementById('fmt-1qb').classList.toggle('active', fmt === '1qb');
   renderPickChips();

@@ -22,7 +22,9 @@ function download(string $url, int $limit=8000000, array $headers=[], ?array &$v
     $success=curl_exec($curl);
     if ($success && $headers && curl_getinfo($curl,CURLINFO_RESPONSE_CODE)===304) return '';
     if (!$success || curl_getinfo($curl,CURLINFO_RESPONSE_CODE)!==200) {
-        throw new RuntimeException('Download failed for '.parse_url($url,PHP_URL_HOST).' HTTP '.curl_getinfo($curl,CURLINFO_RESPONSE_CODE));
+        $code=curl_getinfo($curl,CURLINFO_RESPONSE_CODE);
+        $reason=$success ? "HTTP $code" : 'cURL '.curl_errno($curl).' ('.curl_strerror(curl_errno($curl)).')';
+        throw new RuntimeException('Download failed for '.parse_url($url,PHP_URL_HOST).' '.$reason);
     }
     return $body;
 }

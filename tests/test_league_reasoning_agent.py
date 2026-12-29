@@ -124,6 +124,10 @@ class LeagueRunTests(unittest.TestCase):
         self.assertIn('"Moves into the starting lineup"', output)
         self.assertIn("source=model: Role improved.", output)
         reasoning = result["leagues"][0]["players"][0]["reasoning"]
+        review = json.loads((lra.SNAPSHOT_DIR / "L1.json").read_text())["review"]
+        self.assertEqual(review["actions"]["1"]["summary"], "He moved into the starting lineup.")
+        self.assertEqual(review["username"], "u")
+        self.assertEqual(review["source"], "model")
         self.assertEqual(reasoning["trend"], "UP")
         self.assertEqual(reasoning["summary"], "He moved into the starting lineup.")
 
@@ -197,6 +201,9 @@ class LeagueRunTests(unittest.TestCase):
 
         self.assertEqual(result["leagues"][0]["summary"], "Previous valid analysis.")
         self.assertEqual(json.loads(lra.ANALYSIS_CACHE_PATH.read_text())["L1"], prior)
+        review = json.loads((lra.SNAPSHOT_DIR / "L1.json").read_text())["review"]
+        self.assertEqual(review["source"], "stale_cache_after_error")
+        self.assertEqual(review["generated_at"], prior["generated_at"])
 
     def test_only_action_players_enter_watch_and_remainder_are_no_action(self):
         watched = player("1")
