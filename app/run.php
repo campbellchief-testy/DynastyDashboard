@@ -49,24 +49,18 @@ function analysis(bool $values=false): string
     return 'Analysis generated';
 }
 
-function weeklyPredictions(): string
+function weeklyPredictions(bool $settleOnly=false): string
 {
     $config=config();
-    $period=$config['predictions']??[];
-    $season=(string)($period['season']??'');
-    $week=(int)($period['week']??0);
-    $lock=$period['lock_at']??'';
-    if (!isset(tasks()['predictions']) || !preg_match('/^\d{4}$/',$season) || $week<1 || $week>22 ||
-        !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/',$lock) || strtotime($lock)<=time()) {
-        throw new RuntimeException('Prediction period missing, invalid or closed');
-    }
     $home=$config['dir'];
-    $command=[$config['analysis'],'-m','dynasty_dashboard.predictions_generate_markets',
-        '--username',$config['username'],'--season',$season,'--week',(string)$week,'--all-leagues'];
+    $command=[$config['analysis'],'-m','dynasty_dashboard.weekly'];
+    if ($settleOnly) $command[]='--settle-only';
     $proc=proc_open($command,[['file','/dev/null','r'],['file',"$home/predictions.log",'a'],['redirect',1]],
-        $pipes,dirname(__DIR__),['DYNASTY_HOME'=>$home,'PREDICTIONS_PHP_BINARY'=>PHP_BINARY]+agentEnvironment(true));
+        $pipes,dirname(__DIR__),['DYNASTY_HOME'=>$home,'PREDICTIONS_PHP_BINARY'=>PHP_BINARY]+agentEnvironment(!$settleOnly));
     if (!is_resource($proc) || proc_close($proc)!==0) throw new RuntimeException('Check private predictions.log');
-    return "Published $season week $week";
+    $status=json_decode(file_get_contents("$home/weekly-status.json"),true,16,JSON_THROW_ON_ERROR);
+    saveSnapshot('weekly',$status);
+    return "Sleeper {$status['season']} {$status['phase']} week {$status['week']} · {$status['published']} leagues updated · {$status['settled']} cards settled · {$status['pending']} cards pending";
 }
 
 function runJob(int $id,string $task): bool
@@ -77,7 +71,7 @@ function runJob(int $id,string $task): bool
     $steps=[$task];
     if ($task==='scheduled') {
         $steps=['analysis'];
-        if (isset(tasks()['predictions']) && strtotime(config()['predictions']['lock_at']??'')>time()) $steps[]='predictions';
+        if (isset(tasks()['predictions'])) $steps[]=chatKey()!=='' ? 'predictions' : 'settle';
     }
     if ($task==='all') {
         $steps=['teams','news'];
@@ -86,14 +80,14 @@ function runJob(int $id,string $task): bool
         if (isset(tasks()['analysis'])) {
             $steps[]=chatKey()!=='' || getenv('ANTHROPIC_API_KEY') || getenv('DASHBOARD_KEY') ? 'analysis' : 'values';
         }
-        if (isset(tasks()['predictions']) && strtotime(config()['predictions']['lock_at']??'')>time()) $steps[]='predictions';
+        if (isset(tasks()['predictions'])) $steps[]=chatKey()!=='' ? 'predictions' : 'settle';
     }
     foreach ($steps as $step) {
         try {
             $detail[]=match ($step) {
                 'players'=>updatePlayers(playerDirectory()),
                 'teams'=>updateTeams(),
-                'predictions'=>weeklyPredictions(),
+                'predictions','settle'=>weeklyPredictions($step==='settle'),
                 'news'=>updateNews(),
                 'values','analysis'=>isset(tasks()['analysis']) ? analysis($step==='values') : throw new RuntimeException('Analysis disabled'),
             };

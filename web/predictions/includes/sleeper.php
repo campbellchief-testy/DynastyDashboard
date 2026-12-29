@@ -115,9 +115,10 @@ function predictions_find_roster(array $rosters, string $userId): ?array
     return null;
 }
 
-function predictions_candidate_players(array $roster, array $playerDirectory): array
+function predictions_candidate_players(array $roster, array $playerDirectory, bool $idp=false): array
 {
     $eligiblePositions = ['QB' => true, 'RB' => true, 'WR' => true, 'TE' => true];
+    if ($idp) $eligiblePositions += array_fill_keys(['DL','DE','DT','LB','DB','CB','S','ILB','OLB','EDGE','FS','SS'],true);
     $starters = array_fill_keys(array_map('strval', $roster['starters'] ?? []), true);
     $taxi = array_fill_keys(array_map('strval', $roster['taxi'] ?? []), true);
     $reserve = array_fill_keys(array_map('strval', $roster['reserve'] ?? []), true);

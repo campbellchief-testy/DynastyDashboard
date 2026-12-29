@@ -66,7 +66,8 @@ function tasks(): array
 {
     $tasks = ['all'=>'Full refresh','players'=>'Player directory','teams'=>'Teams and picks','news'=>'NFL news'];
     if (!empty(config()['analysis'])) {
-        if (!empty(config()['predictions'])) $tasks['predictions']='Weekly predictions';
+        $tasks['predictions']='Sync weekly predictions';
+        $tasks['settle']='Settle completed weeks';
         $tasks['values']='Trade values';
         $tasks['analysis']='Roster analysis';
     }

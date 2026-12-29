@@ -234,7 +234,7 @@ function deploySite(array $flags): void
         writeDeploymentFile("$home/config.json",json_encode($settings,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)."\n",0600);
     }
     echo "Scheduled agents: ".(!empty($settings->agent_schedule)?'enabled':'off')."\n";
-    if (empty($settings->predictions)) echo "Prediction publication awaits a configured season, week and lock_at.\n";
+    if (!empty($settings->analysis)) echo "Predictions follow Sleeper and the first scheduled NFL kickoff.\n";
     $backup="$release/previous-public";
     $existing=is_dir($target);
     if ($existing && !rename($target,$backup)) throw new RuntimeException('Cannot archive the previous site');

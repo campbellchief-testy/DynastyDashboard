@@ -119,11 +119,16 @@ function offseason(array $state, int $now): bool
     return $final && strtotime($final)!==false && $now>=strtotime($final);
 }
 
+require_once __DIR__.'/fixtures.php';
+
 function updateTeams(?callable $get=null): string
 {
     $get ??= 'sleeper';
-    $user = $get('user/'.rawurlencode(config()['username']))['user_id'];
-    if (empty($user)) throw new RuntimeException('Sleeper user unavailable');
+    $login=trim((string)config()['username']);
+    $profile=$get('user/'.rawurlencode($login));
+    $user=(string)($profile['user_id']??'');
+    $account=['login'=>$login,'id'=>$user,'name'=>$profile['username']??$login];
+    if (!$user || ($login!==$user && isset($profile['username']) && strcasecmp($login,$profile['username'])!==0)) throw new RuntimeException('Sleeper user unavailable');
     $state = $get('state/nfl');
     if (empty($state['season'])) throw new RuntimeException('NFL state unavailable');
     $off = offseason($state,time());
@@ -180,6 +185,8 @@ function updateTeams(?callable $get=null): string
                     }
                 }
                 $teams[$id] = compact('mine','format','positions','dynasty','moves') + [
+                    'rules'=>leagueFormat($league),'scoring'=>$league['scoring_settings']??[],
+                    'leagueBoard'=>!$off && (isset($state['week']) || isset($league['status'])) ? leagueBoard($league,$rosters,$state,(int)$mine,$get) : [],
                     'rosters'=>$byRoster,'reserve'=>$r['reserve']??[],'taxi'=>$r['taxi']??[],
                     'name'=>$league['name'],'season'=>$y,'record'=>implode('–',[
                     $record['wins']??0,$record['losses']??0,$record['ties']??0]),
@@ -190,7 +197,7 @@ function updateTeams(?callable $get=null): string
     if (!$teams) throw new RuntimeException('No owned teams found');
     db()->beginTransaction();
     saveSnapshot('pick_history',$history);
-    saveSnapshot('teams',compact('teams','off','year'));
+    saveSnapshot('teams',compact('teams','off','year','account','state'));
     db()->commit();
     return count($teams).' teams';
 }

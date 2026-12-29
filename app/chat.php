@@ -5,7 +5,9 @@ require_once __DIR__.'/credentials.php';
 
 function chatInput(array $team,array $history,string $question,array $directory,string $focus=''): array
 {
-    $context=array_intersect_key($team,array_flip(['name','season','record','moves','boards','format','dynasty','positions']));
+    $context=array_intersect_key($team,array_flip(['name','season','record','moves','boards','format','dynasty','positions','rules','scoring']));
+    $context['standings']=$team['leagueBoard']['summary']??null;
+    $context['fixture']=$team['leagueBoard']['next']??null;
     $context['ideas']=shortlist($team,$directory);
     $names=[];
     foreach ($team['players'] as $id) {

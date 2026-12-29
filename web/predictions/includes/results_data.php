@@ -35,12 +35,15 @@ function predictions_user_history(PDO $pdo, string $userId): array
 
 function predictions_leaderboard(PDO $pdo): array
 {
-    return $pdo->query('SELECT display_name, SUM(card_points) AS total_points,
+    $user=defined('DASHBOARD_MOUNT') ? $_SESSION['predictions_identity']['sleeper_user_id'] : null;
+    $statement=$pdo->prepare('SELECT display_name, SUM(card_points) AS total_points,
         SUM(wins) AS wins, SUM(settled_picks) AS settled_picks
         FROM (SELECT c.id, c.sleeper_user_id, c.display_name, c.total_points AS card_points,
             SUM(CASE WHEN p.result = \'WIN\' THEN 1 ELSE 0 END) AS wins,
             SUM(CASE WHEN p.result IN (\'WIN\', \'LOSS\', \'PUSH\') THEN 1 ELSE 0 END) AS settled_picks
-            FROM prediction_cards c JOIN predictions p ON p.card_id = c.id GROUP BY c.id)
+            FROM prediction_cards c JOIN predictions p ON p.card_id = c.id WHERE (? IS NULL OR c.sleeper_user_id=?) GROUP BY c.id)
         GROUP BY sleeper_user_id, display_name HAVING SUM(settled_picks) > 0
-        ORDER BY total_points DESC, wins DESC, settled_picks ASC, display_name ASC')->fetchAll();
+        ORDER BY total_points DESC, wins DESC, settled_picks ASC, display_name ASC');
+    $statement->execute([$user,$user]);
+    return $statement->fetchAll();
 }

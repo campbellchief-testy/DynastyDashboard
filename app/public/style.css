@@ -74,3 +74,18 @@ summary{cursor:pointer;font-weight:700}
 .site-footer a{color:#ff9552}
 @media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr);gap:0}.team-heading>div{flex-basis:100%}.switcher{width:100%}.statline div{padding:14px}.statline strong{font-size:27px}}
 @media(max-width:580px){.panel{padding:14px}.header-meta{gap:6px}.header-brand .brand-sub{display:block}.header-meta a,button.quiet{padding:6px 10px}.statline{grid-template-columns:1fr 1fr}.statline div:nth-child(n+3){border-top:1px solid var(--border)}.athlete summary{padding:12px 1px;gap:8px}.athlete-name strong{font-size:14px}.round{font-size:12px}.signal{display:none}.position-tag{min-width:30px;padding:4px 2px;font-size:10px}.category{padding-right:22px}.category small{font-size:10px}.scout{padding:12px}.team-heading h1{font-size:34px}}
+.standings{margin-bottom:18px;font-variant-numeric:tabular-nums}
+.standings summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+.standings strong,.standings small{display:block;overflow-wrap:anywhere}
+.standings strong{margin:5px 0}
+.standings summary .count-pill::after{content:" ＋"}
+.standings[open] summary .count-pill::after{content:" −"}
+.standings p,.standings table,.fixture-grid{font-size:13px;color:#bac7da}
+.division-grid,.fixture-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.division-grid>div{overflow:auto}
+.standings table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}
+.standings th,.standings td{padding:9px 6px;border-bottom:1px solid var(--border)}
+.standings th:nth-child(2){text-align:left;white-space:normal;min-width:100px;overflow-wrap:anywhere}
+.fixture-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.fixture-grid article{padding:12px;background:var(--navy-3);border-radius:8px}
+.standings .owned{background:#fa83351a;color:#ffb17b;box-shadow:inset 3px 0 var(--bears-orange)}

@@ -23,7 +23,7 @@ The first interactive run asks for the Sleeper username, whether to enable the R
 
 If the destination already contains a static site or separately installed tools, the script stops. Review the folder for custom files and take a backup first. To archive the **entire** old dashboard folder privately and replace it, run `php scripts/deploy.php --adopt` once. Any old web server rules and custom files remain in the archive. Disable older scheduled jobs that write public index.html or publish JSON into httpdocs.
 
-The app is served at [lukesplace.net/dashboard/](https://lukesplace.net/dashboard/). Sign in and check Admin, Predictions and Trade calculator. All three require the dashboard login. Predictions also checks its own authorised Sleeper identity. Keep authorised_users.json in the private checkout and check that your account is enabled.
+The app is served at [lukesplace.net/dashboard/](https://lukesplace.net/dashboard/). Sign in and check Admin, Predictions and Trade calculator. All three require the dashboard login. Predictions uses the same configured Sleeper username or numeric ID and session. Only admins can submit picks. The standalone Predictions login still uses authorised_users.json.
 
 ## After each update
 
@@ -207,15 +207,11 @@ The weekly prediction agent requires both `ai_allowed` and `predictions_allowed`
 
 Weekly news expires after 72 hours and its ranking weight halves every 24 hours. Only direct, uniquely resolved Sleeper player matches with availability, transaction or usage headlines qualify. Rumour and analysis feeds, speculative headlines and body-only mentions are excluded. The top three distinct headlines per player are supplied with source, event type, publication time and age band. These are heuristic filters. They can miss an update or misclassify a headline. Sleeper status still controls eligibility. The model's existing adjustment limit is three points in either direction.
 
-Keep the configured Sleeper username enabled in authorised_users.json in the checkout. The PHP runner sets the data and authorisation directories and passes private model credentials. Run analysis first to populate player caches.
+Run `php app/run.php teams` to refresh the account, standings and fixtures. The summary ranks by win percentage (half credit for ties), then points for. Divisions use Sleeper's own names and roster assignments. Playoff opponents and placement games come from published matchups and brackets. Commissioner seeding can differ from this summary.
 
-Set the following private config field for the desired week. Replace the example with the correct season, week and actual first kickoff or earlier cutoff. Use UTC or an explicit offset.
+With Python installed, `--enable-agents` enables the four-hour schedule. Run analysis once for the player caches. Then use `php app/run.php predictions` or Admin → Sync weekly predictions. Each run checks Sleeper's NFL season and week. New cards pause outside regular weeks 1–18. The first NFL kickoff from the [nflverse schedule](https://nflreadr.nflverse.com/reference/load_schedules.html) closes all cards. Unconfirmed schedules pause generation. An optional matching `predictions` config object with season, week and ISO lock_at can shorten the window. No weekly edits are needed. Generation may use paid model calls.
 
-```json
-"predictions": {"season": "2027", "week": 1, "lock_at": "2027-09-09T22:00:00Z"}
-```
-
-Run `php app/run.php news`, then `php app/run.php predictions`, or queue Weekly predictions from Admin. The job uses the current local cache for all leagues owned by the configured, authorised username. Full refresh includes predictions until the configured lock time. The operator sets a new period each week. Leave predictions null to disable automatic publication. Manual Python runs without a matching period do not receive local prediction news. Legacy runs without DYNASTY_HOME still use the legacy player cache.
+New cards use each league's Sleeper player points from up to four previous weeks. With no history, offensive estimates use position and reception assumptions. IDP requires scored history. After Sleeper advances and all scheduled games have scores, the same job grades submitted cards using each league's players_points. Legacy Half-PPR cards use Sleeper Half-PPR stats. Missing points remain pending for retry. Use `php app/run.php settle` to retry without a model call. Check Admin and private predictions.log if a source is unavailable.
 
 Deploy the updated Predictions card and submission handler together. A changed line requires the player to review the card again. Previously submitted lines and settlement are unchanged. The publisher refuses to replace locked weeks, change an existing deadline or overwrite individually timed markets. Keep provider logs private.
 

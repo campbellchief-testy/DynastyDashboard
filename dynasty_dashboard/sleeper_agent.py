@@ -315,7 +315,7 @@ def run() -> SleeperOutput:
     season = resolve_season(user_id)
     result["season"] = season
     nfl_state = get_nfl_state()
-    current_week = int(nfl_state.get("week") or 1)
+    regular_week = int(nfl_state.get("week") or 1)
     log.info(f"Active season resolved: {season}")
 
     # Step 3: Fetch player database
@@ -383,8 +383,11 @@ def run() -> SleeperOutput:
         starters = my_roster.get("starters") or []
         taxi = my_roster.get("taxi") or []
 
-        league_settings = league_info.get("settings", {}) if league_info else {}
-        scoring_settings = league_info.get("scoring_settings", {}) if league_info else {}
+        league_settings = (league_info or league).get("settings") or {}
+        # NFL playoff weeks restart at 1. League legs keep fantasy numbering.
+        current_week = (regular_week if nfl_state.get("season_type", "regular") == "regular"
+                        else int(league_settings.get("leg") or 1))
+        scoring_settings = (league_info or league).get("scoring_settings") or {}
 
         # Step 4a: FantasyPros rank + approximate trade value, per league's scoring format
         ranking_format = determine_ranking_format(league_settings, scoring_settings)

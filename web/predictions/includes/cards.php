@@ -32,6 +32,12 @@ function predictions_load_markets(string $leagueId, string|int $season, int $wee
             $week
         ));
     }
+    if (defined('DASHBOARD_MOUNT') && ($document['account_id']??null)!==$_SESSION['predictions_identity']['sleeper_user_id']) {
+        throw new DomainException('Refresh weekly predictions for the dashboard account.');
+    }
+    if (defined('DASHBOARD_MOUNT') && empty($document['lock_at'])) {
+        throw new DomainException('No verified kickoff deadline. This card is closed.');
+    }
     return $document;
 }
 
@@ -65,7 +71,7 @@ function predictions_open_market_map(array $document, ?DateTimeImmutable $now = 
         foreach ($numeric as $field) {
             $validNumbers = $validNumbers && isset($market[$field]) && is_numeric($market[$field]) && is_finite((float) $market[$field]);
         }
-        if ($id === '' || isset($markets[$id]) || $playerId === '' || !in_array($position, ['QB', 'RB', 'WR', 'TE'], true) || !$validNumbers) {
+        if ($id === '' || isset($markets[$id]) || $playerId === '' || !in_array($position, ['QB','RB','WR','TE','DL','DE','DT','LB','DB','CB','S','ILB','OLB','EDGE','FS','SS'], true) || !$validNumbers) {
             continue;
         }
         $markets[$id] = $market;

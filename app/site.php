@@ -25,9 +25,8 @@ if (!in_array($_SESSION['role']??'', ['viewer','admin'],true)) {
     header('Location: '.DASHBOARD_MOUNT,true,303);
     exit;
 }
-// Predictions has its own user identity and CSRF token.
-session_write_close();
-session_id('');
+// Predictions shares the authenticated dashboard session, including across POSTs.
+if (!str_starts_with($route,'predictions/')) session_write_close();
 require __DIR__.'/chat.php';
 ob_start('redactKey');
 require dirname(__DIR__).'/web/'.$route;

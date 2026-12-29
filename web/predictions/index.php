@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/bootstrap.php';
 
+if (defined('DASHBOARD_MOUNT')) predictions_redirect('league.php');
+
 $error = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {

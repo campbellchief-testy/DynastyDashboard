@@ -19,22 +19,28 @@ $quickPick = [];
 $existingCard = null;
 $submittedPicks = [];
 try {
-    $document = predictions_load_markets((string) $league['league_id'], $season, $week);
-    $markets = predictions_open_market_map($document);
-    $quickPick = array_values(array_filter(
-        array_map(
-            'predictions_normalise_market_id',
-            is_array($document['quick_pick'] ?? null) ? $document['quick_pick'] : []
-        ),
-        static fn (string $id): bool => isset($markets[$id])
-    ));
-    $quickPick = array_slice($quickPick, 0, PREDICTIONS_MAX_CARD_PICKS);
+    if (defined('DASHBOARD_MOUNT')) {
+        $state=predictions_sleeper_state();
+        if (($state['season_type']??'')!=='regular' || (string)$state['season']!==$season || (int)$state['week']!==$week)
+            predictions_redirect('league.php');
+    }
     $database = predictions_database();
     $existingCard = predictions_find_card($database, (string) $identity['sleeper_user_id'], (string) $league['league_id'], (int) $season, $week);
     if ($existingCard !== null) {
         $submittedPicks = predictions_card_picks($database, (int) $existingCard['id']);
+    } else {
+        $document = predictions_load_markets((string) $league['league_id'], $season, $week);
+        $markets = predictions_open_market_map($document);
+        $quickPick = array_values(array_filter(
+            array_map(
+                'predictions_normalise_market_id',
+                is_array($document['quick_pick'] ?? null) ? $document['quick_pick'] : []
+            ),
+            static fn (string $id): bool => isset($markets[$id])
+        ));
+        $quickPick = array_slice($quickPick, 0, PREDICTIONS_MAX_CARD_PICKS);
     }
-} catch (DomainException $exception) {
+} catch (DomainException | PredictionsSleeperException $exception) {
     $error = $exception->getMessage();
     $marketsUnavailable = true;
 } catch (PDOException $exception) {
@@ -54,7 +60,7 @@ $submitted = isset($_GET['submitted']) && $_GET['submitted'] === '1';
 <body>
 <header class="site-header"><div class="header-inner"><div class="header-brand"><div class="brand-title">Dynasty <span>HQ</span></div><div class="brand-sub">Fantasy Predictions</div></div><div class="header-meta"><span class="meta-pill"><?php echo predictions_escape($identity['display_name']); ?> · <?php echo predictions_escape($season); ?></span><a class="nav-link" href="history.php">History</a><a class="nav-link" href="leaderboard.php">Leaderboard</a><a class="nav-link" href="league.php?league_id=<?php echo rawurlencode((string) $league['league_id']); ?>">Leagues</a><a class="nav-link" href="../">Dashboard</a></div></div></header>
 <main class="main">
-  <section class="hero compact"><p class="eyebrow">Week <?php echo $week; ?> · Half-PPR · <?php echo predictions_escape($league['name']); ?></p><h1>Dynasty HQ Fantasy Predictions</h1><p class="subtitle">Are you better than the projections?</p></section>
+  <section class="hero compact"><p class="eyebrow">Week <?php echo $week; ?> · <?=($existingCard ? str_starts_with($submittedPicks[0]['model_version']??'','sleeper-v1:') : !empty($document['league_scoring']))?'Sleeper league scoring':($document?'Half-PPR':'Weekly card')?> · <?php echo predictions_escape($league['name']); ?></p><h1>Dynasty HQ Fantasy Predictions</h1><p class="subtitle">Are you better than the projections?</p></section>
   <?php if ($submitted): ?><div class="alert alert-success" role="status">Card submitted. Your picks and lines are now locked in.</div><?php endif; ?>
   <?php if ($error !== null): ?><div class="alert alert-error" role="alert"><?php echo predictions_escape($error); ?><?php if ($marketsUnavailable): ?> Markets have not yet been prepared for the selected league/week. The private operator must run the documented market-generation command.<?php endif; ?></div><?php endif; ?>
   <?php if ($existingCard !== null): ?>
@@ -77,9 +83,12 @@ $submitted = isset($_GET['submitted']) && $_GET['submitted'] === '1';
         </div>
       <?php endif; ?>
     </section>
+  <?php elseif (defined('DASHBOARD_MOUNT') && ($_SESSION['role']??'')!=='admin'): ?>
+    <p class="panel">Sign in as the dashboard admin to submit picks for this account.</p>
   <?php elseif ($error === null && $markets !== []): ?>
   <form method="post" action="submit.php" data-card-form>
     <section class="panel card-toolbar"><div><p class="eyebrow">Quick Pick</p><h2>Make your calls</h2><p class="panel-copy">Choose OVER or UNDER for up to six players. Quick Pick highlights this week's most interesting markets.</p></div><div class="mode-toggle" role="group" aria-label="Card mode"><button type="button" class="mode-button active" data-mode="quick">Quick Pick</button><button type="button" class="mode-button" data-mode="build">Build My Card</button></div></section>
+    <input type="hidden" name="period" value="<?=predictions_escape($league['league_id'].':'.$season.':'.$week)?>">
     <input type="hidden" name="csrf_token" value="<?php echo predictions_escape(predictions_csrf_token()); ?>">
     <div class="market-grid">
     <?php foreach ($markets as $marketId => $market): $isQuick = in_array($marketId, $quickPick, true); ?>

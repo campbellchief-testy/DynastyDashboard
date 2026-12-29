@@ -6,6 +6,7 @@ import argparse
 import fcntl
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -47,6 +48,11 @@ def authorised_username(data_dir: Path, supplied: str) -> str:
     normalised = supplied.strip().lower()
     if not USERNAME_RE.fullmatch(supplied.strip()):
         raise GenerationError("An authorised Sleeper username is required")
+    if home := os.getenv("DYNASTY_HOME"):
+        configured = str(_load_object(Path(home) / "config.json", "config.json").get("username", "")).strip()
+        if not configured or configured.lower() != normalised:
+            raise GenerationError("Use the dashboard account")
+        return configured
     config = _load_object(data_dir / "authorised_users.json", "authorised_users.json")
     for item in config.get("authorised_users", []):
         if not isinstance(item, dict):
@@ -73,11 +79,24 @@ class SleeperClient:
             raise GenerationError("Sleeper returned an unexpected response") from exc
 
 
+def league_scores(matchups: list) -> dict[str, float]:
+    scores = {}
+    if not isinstance(matchups, list):
+        raise GenerationError("Invalid Sleeper matchups")
+    for team in matchups:
+        if not isinstance(team, dict) or not isinstance(team.get("players_points") or {}, dict):
+            raise GenerationError("Invalid Sleeper player scores")
+        for pid, value in (team.get("players_points") or {}).items():
+            if isinstance(value, (float, int)) and not isinstance(value, bool) and math.isfinite(value):
+                scores[str(pid)] = float(value)
+    return scores
+
+
 def resolve_inputs(username: str, season: str, requested: list[str] | None, client: SleeperClient) -> tuple[str, list[dict]]:
     user = client.get(f"user/{quote(username, safe='')}")
     if not isinstance(user, dict) or not user.get("user_id"):
         raise GenerationError("The authorised Sleeper username could not be resolved")
-    if str(user.get("username", "")).strip().lower() != username.strip().lower():
+    if username != str(user["user_id"]) and str(user.get("username", "")).strip().lower() != username.strip().lower():
         raise GenerationError("Sleeper returned a mismatched username")
     user_id = str(user["user_id"])
     leagues_raw = client.get(f"user/{quote(user_id, safe='')}/leagues/nfl/{season}")
@@ -183,7 +202,8 @@ def publish_one(snapshot: dict, data_dir: Path, *, generator: Callable[..., dict
     final_path = data_dir / "prediction_markets" / season / f"week_{week}" / f"{league_id}.json"
     lock_path = data_dir / ".prediction_locks" / season / f"week_{week}" / f"{league_id}.lock"
     snapshot_path = data_dir / "prediction_snapshots" / season / f"week_{week}" / f"{league_id}.json"
-    cache_path = data_dir / "weekly_player_analysis.json"
+    cache_path = (data_dir / "prediction_analysis" / f"{league_id}.json"
+                  if snapshot.get("league_scoring") else data_dir / "weekly_player_analysis.json")
     with generation_lock(lock_path):
         check_market_window(snapshot, final_path)
         # Stage the market document separately. Only replace the authoritative
@@ -215,7 +235,7 @@ def publish_one(snapshot: dict, data_dir: Path, *, generator: Callable[..., dict
             return result, final_path, status
 
 
-def run(args: argparse.Namespace, *, client: SleeperClient | None = None,
+def run(args: argparse.Namespace, *, client: SleeperClient | None = None, expected_user: str | None = None,
         snapshot_builder: Callable[..., dict] = build_snapshot,
         publisher: Callable[..., tuple[dict, Path, str]] = publish_one) -> list[tuple[str, Path]]:
     data_dir = Path(os.environ.get("DASHBOARD_DATA_DIR", ROOT)).resolve()
@@ -223,6 +243,8 @@ def run(args: argparse.Namespace, *, client: SleeperClient | None = None,
     client = client or SleeperClient()
     requested = None if args.all_leagues else args.league_id
     user_id, leagues = resolve_inputs(username, args.season, requested, client)
+    if expected_user is not None and user_id != expected_user:
+        raise GenerationError("Dashboard identity changed during generation")
     # Load both canonical inputs before roster API calls/generation.
     _load_object(data_dir / "player_directory.json", "player_directory.json")
     _load_object(data_dir / "player_cache.json", "player_cache.json")
@@ -246,7 +268,16 @@ def run(args: argparse.Namespace, *, client: SleeperClient | None = None,
             roster = next((item for item in rosters if isinstance(item, dict) and str(item.get("owner_id", "")) == user_id), None) if isinstance(rosters, list) else None
             if roster is None:
                 raise GenerationError(f"No roster owned by the resolved user was found in league {league_id}")
+            if expected_user is not None:
+                recent = []
+                for prior in range(max(1, args.week - 4), args.week):
+                    recent.append(league_scores(client.get(f"league/{league_id}/matchups/{prior}")))
+                league = dict(league, recent_scores=recent)
             snapshot = snapshot_builder(data_dir, args.season, args.week, league, roster, sleeper_players)
+            if expected_user is not None:
+                snapshot["account_id"] = expected_user
+            if expected_user is not None and not snapshot.get("lock_at"):
+                raise GenerationError("Missing weekly deadline")
             result, path, status = publisher(snapshot, data_dir)
             print(f"{league_id}: {status} {len(result.get('markets', []))} markets -> {path}")
             results.append((status, path))

@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 from pathlib import Path
+from collections.abc import Mapping
 
 from .paths import PROJECT_ROOT
 
@@ -51,16 +52,26 @@ def pick_result(selection: str, line: float, actual: float | None) -> str:
 
 def settle(database_path: Path, score_path: Path) -> dict[str, int]:
     season, week, scores = load_actual_scores(score_path)
+    return settle_scores(database_path, season, week, scores)
+
+
+def settle_scores(database_path: Path, season: int, week: int, scores: Mapping[str, float | None],
+                  user_id: str | None = None, card_id: int | None = None) -> dict[str, int]:
     counts = {"cards_completed": 0, "cards_pending": 0, "picks_settled": 0, "picks_voided": 0}
     connection = sqlite3.connect(database_path.resolve().as_uri() + "?mode=rw", uri=True)
     connection.execute("PRAGMA foreign_keys=ON")
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("BEGIN IMMEDIATE")
-        cards = connection.execute(
-            "SELECT id FROM prediction_cards WHERE season = ? AND week = ? AND status = 'submitted'",
-            (season, week),
-        ).fetchall()
+        sql = "SELECT id FROM prediction_cards WHERE season = ? AND week = ? AND status = 'submitted'"
+        params: list[int | str] = [season, week]
+        if user_id is not None:
+            sql += " AND sleeper_user_id = ?"
+            params.append(user_id)
+        if card_id is not None:
+            sql += " AND id = ?"
+            params.append(card_id)
+        cards = connection.execute(sql, params).fetchall()
         for card in cards:
             picks = connection.execute(
                 "SELECT id, player_id, selection, line_taken, result FROM predictions WHERE card_id = ?",

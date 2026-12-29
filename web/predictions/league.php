@@ -20,7 +20,8 @@ try {
     // retain Sleeper's preseason week as a regular-season market week.
     $state = predictions_sleeper_state();
     $_SESSION['predictions_season'] = (string) $state['season'];
-    $_SESSION['predictions_week'] = predictions_market_week_from_state($state);
+    $inSeason = ($state['season_type']??'')==='regular' && (int)($state['week']??0)>=1 && (int)$state['week']<=18;
+    $_SESSION['predictions_week'] = $inSeason ? predictions_market_week_from_state($state) : 0;
     $season = (string) $_SESSION['predictions_season'];
     $leagues = predictions_sleeper_leagues((string) $identity['sleeper_user_id'], $season);
     $submittedLeagueIds = predictions_submitted_league_ids(
@@ -29,6 +30,7 @@ try {
         (int) $season,
         (int) $_SESSION['predictions_week']
     );
+    unset($_SESSION['predictions_league']);
     $requestedLeagueId = (string) ($_GET['league_id'] ?? '');
     if ($requestedLeagueId !== '') {
         $selectedLeague = predictions_find_league($leagues, $requestedLeagueId);
@@ -48,18 +50,28 @@ try {
         if ($roster === null) {
             throw new DomainException('No roster owned by this Sleeper user was found in that league.');
         }
-        $players = predictions_sleeper_players();
-        $candidates = predictions_candidate_players($roster, $players);
-        $directory = predictions_load_json(predictions_data_directory() . '/player_directory.json') ?? [];
-        $details = predictions_load_json(predictions_data_directory() . '/player_cache.json') ?? [];
-        $projections = predictions_project_roster(
-            $candidates,
-            $directory,
-            predictions_trade_value_format($selectedLeague),
-            $season,
-            (int) ($_SESSION['predictions_week'] ?? 0),
-            $details
-        );
+        $cache=defined('DASHBOARD_MOUNT') ? config()['dir'].'/sleeper_players_cache.json' : '';
+        $players = $cache && is_file($cache) && filemtime($cache)>time()-86400
+            ? (predictions_load_json($cache) ?: predictions_sleeper_players()) : predictions_sleeper_players();
+        $mounted=defined('DASHBOARD_MOUNT');
+        $candidates = predictions_candidate_players($roster, $players, $mounted && str_contains($teamsSnapshot['teams'][$requestedLeagueId]['rules']??'','IDP'));
+        if ($mounted) {
+            if ($inSeason) {
+                try {
+                    $published=predictions_load_markets($requestedLeagueId,$season,$_SESSION['predictions_week']);
+                    $projections=array_column($published['markets'],null,'player_id');
+                } catch (DomainException) {
+                    $projections=[];
+                }
+            }
+        } else {
+            $directory = predictions_load_json(predictions_data_directory() . '/player_directory.json') ?? [];
+            $details = predictions_load_json(predictions_data_directory() . '/player_cache.json') ?? [];
+            $projections = predictions_project_roster(
+                $candidates, $directory, predictions_trade_value_format($selectedLeague),
+                $season, (int) $_SESSION['predictions_week'], $details
+            );
+        }
     }
 } catch (DomainException | PredictionsSleeperException | PDOException $exception) {
     $error = $exception->getMessage();
@@ -81,11 +93,12 @@ $season = (string) ($_SESSION['predictions_season'] ?? '');
 <header class="site-header">
   <div class="header-inner">
     <div class="header-brand"><div class="brand-title">Dynasty <span>HQ</span></div><div class="brand-sub">Fantasy Predictions</div></div>
-    <div class="header-meta"><span class="meta-pill"><?php echo predictions_escape($identity['display_name']); ?> · <?php echo predictions_escape($season); ?></span><a class="nav-link" href="index.php">Change user</a><a class="nav-link" href="../">Dashboard</a></div>
+    <div class="header-meta"><span class="meta-pill"><?php echo predictions_escape($identity['display_name']); ?> · <?php echo predictions_escape($season); ?></span><?php if (!defined('DASHBOARD_MOUNT')): ?><a class="nav-link" href="index.php">Change user</a><?php endif ?>
+    <a class="nav-link" href="history.php">History</a><a class="nav-link" href="../">Dashboard</a></div>
   </div>
 </header>
 <main class="main">
-  <section class="hero compact"><h1>Dynasty HQ Fantasy Predictions</h1><p class="subtitle">Are you better than the projections?</p></section>
+  <section class="hero compact"><h1>Dynasty HQ Fantasy Predictions</h1><p class="subtitle"><?php echo !empty($inSeason) ? 'NFL Week '.(int)($_SESSION['predictions_week']??0) : 'New cards pause outside the NFL regular season.'; ?></p></section>
   <?php if ($error !== null): ?><div class="alert alert-error" role="alert"><?php echo predictions_escape($error); ?></div><?php endif; ?>
   <section class="panel">
     <div class="section-heading"><div><p class="eyebrow">Step 1</p><h2>Choose a league</h2></div><span class="count-pill"><?php echo count($leagues); ?> available</span></div>
@@ -94,7 +107,7 @@ $season = (string) ($_SESSION['predictions_season'] ?? '');
       <?php foreach ($leagues as $league): $leagueId = (string) ($league['league_id'] ?? ''); ?>
       <a class="league-card<?php echo $selectedLeague !== null && (string) $selectedLeague['league_id'] === $leagueId ? ' selected' : ''; ?>" href="?league_id=<?php echo rawurlencode($leagueId); ?><?php echo isset($submittedLeagueIds[$leagueId]) ? '&amp;view=card' : ''; ?>">
         <span class="league-card-heading"><span class="league-name"><?php echo predictions_escape($league['name'] ?? 'Unnamed League'); ?></span><?php if (isset($submittedLeagueIds[$leagueId])): ?><span class="submitted-flag">Submitted</span><?php endif; ?></span>
-        <span class="league-meta"><?php echo predictions_escape($league['total_rosters'] ?? '—'); ?> teams · <?php echo predictions_escape($season); ?></span>
+        <span class="league-meta"><?php echo predictions_escape($league['total_rosters'] ?? '—'); ?> teams · <?php echo predictions_escape($season); ?> <?=predictions_escape($teamsSnapshot['teams'][$leagueId]['rules']??'')?></span>
       </a>
       <?php endforeach; ?>
     </div>
@@ -103,8 +116,8 @@ $season = (string) ($_SESSION['predictions_season'] ?? '');
   <?php if ($selectedLeague !== null && $error === null): ?>
   <section class="panel roster-panel">
     <div class="section-heading"><div><p class="eyebrow">Step 2</p><h2><?php echo predictions_escape($selectedLeague['name'] ?? 'Selected league'); ?> roster</h2></div><span class="count-pill"><?php echo count($candidates); ?> eligible</span></div>
-    <p class="panel-copy">QB, RB, WR and TE candidates with deterministic Projection Model V0 estimates.</p>
-    <p class="roster-card-cta"><a class="primary-button button-link" href="card.php">Play this week's card</a></p>
+    <p class="panel-copy"><?=defined('DASHBOARD_MOUNT')?'Published estimates use recent league points. IDP estimates require scored games.':'QB, RB, WR and TE candidates with deterministic Projection Model V0 estimates.'?></p>
+    <?php if ($inSeason): ?><p class="roster-card-cta"><a class="primary-button button-link" href="card.php">Play this week's card</a></p><?php endif ?>
     <?php if ($candidates === []): ?><p class="empty-state">No eligible roster players were found.</p><?php else: ?>
     <div class="player-grid">
       <?php foreach ($candidates as $player): ?>
@@ -112,7 +125,7 @@ $season = (string) ($_SESSION['predictions_season'] ?? '');
         <div class="player-heading"><span class="position-tag pos-<?php echo strtolower(predictions_escape($player['position'])); ?>"><?php echo predictions_escape($player['position']); ?></span><span class="team-tag"><?php echo predictions_escape($player['team']); ?></span></div>
         <h3><?php echo predictions_escape($player['full_name']); ?></h3>
         <?php $projection = $projections[$player['player_id']] ?? null; ?>
-        <?php if (is_array($projection)): ?><p class="projection-estimate"><strong><?php echo predictions_escape(number_format((float) $projection['heuristic_projection'], 2)); ?></strong> projected fantasy points</p><?php endif; ?>
+        <?php if (is_array($projection)): ?><p class="projection-estimate"><strong><?php echo predictions_escape(number_format((float) ($projection['final_projection']??$projection['heuristic_projection']), 2)); ?></strong> projected fantasy points</p><?php endif; ?>
         <div class="player-flags">
           <?php if ($player['is_starter']): ?><span class="roster-tag starter">Starter</span><?php endif; ?>
           <?php if ($player['is_taxi']): ?><span class="roster-tag">Taxi</span><?php endif; ?>

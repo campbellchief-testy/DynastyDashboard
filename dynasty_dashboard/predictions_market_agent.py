@@ -210,7 +210,9 @@ def generate_markets(
     eligible = []
     for player in players:
         projection = _finite_number(player.get("heuristic_projection"))
-        if (str(player.get("player_id", "")) and player.get("position") in {"QB", "RB", "WR", "TE"}
+        if (str(player.get("player_id", "")) and (player.get("position") in {"QB", "RB", "WR", "TE"}
+                or (roster.get("league_scoring") and player.get("position") in
+                    {"DL", "DE", "DT", "LB", "DB", "CB", "S", "ILB", "OLB", "EDGE", "FS", "SS"}))
                 and projection is not None and isinstance(player.get("input_hash"), str)):
             eligible.append({**player, "heuristic_projection": projection})
 
@@ -290,6 +292,10 @@ def generate_markets(
         "analysis_version": ANALYSIS_VERSION, "markets": markets,
         "quick_pick": [market["market_id"] for market in markets[:6]],
     }
+    if roster.get("account_id"):
+        output["account_id"] = roster["account_id"]
+    if roster.get("league_scoring"):
+        output["league_scoring"] = True
     if roster.get("lock_at"):
         output["lock_at"] = roster["lock_at"]
     write_json_atomic(cache_path, cache, sort_keys=True)

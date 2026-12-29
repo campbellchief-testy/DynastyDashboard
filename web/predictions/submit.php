@@ -22,12 +22,21 @@ try {
     $picks = predictions_normalise_picks($marketIds, $selections);
     $season = (string) ($_SESSION['predictions_season'] ?? '');
     $week = (int) ($_SESSION['predictions_week'] ?? 0);
+    if (defined('DASHBOARD_MOUNT')) {
+        if (($_SESSION['role']??'')!=='admin') throw new DomainException('Only the dashboard admin can submit this account’s card.');
+        $state=predictions_sleeper_state();
+        if (($state['season_type']??'')!=='regular' || (string)$state['season']!==$season ||
+            predictions_market_week_from_state($state)!==$week ||
+            ($_POST['period']??'')!==$league['league_id'].':'.$season.':'.$week) {
+            throw new DomainException('Your league or week changed. Reopen the card.');
+        }
+    }
     // Reload the authoritative file here: no browser-supplied line, player, projection, version or lock is accepted.
     $document = predictions_load_markets((string) $league['league_id'], $season, $week);
     predictions_check_displayed_lines(predictions_open_market_map($document), $picks, $_POST['shown'] ?? null);
     predictions_submit_card(predictions_database(), $identity, $league, $document, $picks);
     predictions_redirect('card.php?submitted=1');
-} catch (DomainException | PDOException $exception) {
+} catch (DomainException | PredictionsSleeperException | PDOException $exception) {
     http_response_code(422);
     $message = $exception->getMessage();
 }

@@ -14,7 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECK = """
 import sqlite3, ssl, httpx, bs4, anthropic, openai, dotenv, lxml.etree
 from dynasty_dashboard import (orchestrator, refresh_values, predictions_generate_markets,
-                               prediction_settlement_agent)
+                               prediction_settlement_agent, weekly)
+from zoneinfo import ZoneInfo
+ZoneInfo("America/New_York")
 from pathlib import Path
 assert orchestrator.PROJECT_ROOT == Path.cwd()
 assert orchestrator.DATA_ROOT.is_dir()

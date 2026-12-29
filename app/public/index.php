@@ -125,11 +125,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <button name="task" value="<?=h($task)?>"><?=h($title)?></button><?php endforeach ?></form>
 <h2>Python agents</h2>
 <p>Environment <?=empty($cfg['analysis'])?'not configured':'configured'?> · Scheduled runs <?=empty($cfg['agent_schedule'])?'off':'every four hours'?> · OpenAI key <?=chatKey()!==''?'configured':'missing'?></p>
-<?php if (empty($cfg['predictions'])): ?><p>Weekly predictions are paused. Set the season, week and lock time in private configuration.</p><?php endif ?>
-<?php if (!empty($cfg['predictions'])): ?>
-<h2>Prediction window</h2>
-<p><?=h($cfg['predictions']['season']??'')?> · Week <?=h($cfg['predictions']['week']??'')?> · Lock <?=h($cfg['predictions']['lock_at']??'unset')?> · <?=count(predictionNews())?> players with eligible reports across the NFL</p>
-<?php endif ?>
+<?php $weekly=snapshot('weekly'); ?>
+<h2>Weekly predictions</h2>
+<p><?=empty($weekly)?'Waiting for first sync':h($weekly['season'].' · '.$weekly['phase'].' · Week '.$weekly['week'].' · '.($weekly['lock_at']??$weekly['note']??'No active window').' · '.$weekly['pending'].' pending')?> · <?=count(predictionNews())?> players with eligible reports</p>
 <h2>News sources</h2>
 <p>Pause a feed to stop collecting and using its stories. Permissions are managed in private configuration.</p>
 <?php $paused=snapshot('paused_sources'); $status=snapshot('news')['status']??[]; if (!$cfg['sources']): ?>No sources approved.<?php endif ?>
@@ -184,7 +182,7 @@ foreach ($news['items']??[] as $item) {
 }
 ?>
 <section class="hero team-heading">
-<div><p class="eyebrow"><?=h($data['year'])?> · <?=$data['off']?'Offseason':'Season'?> · <?=$team['dynasty']?'Dynasty':'Redraft'?> · <?=$team['format']==='sf'?'Superflex':'1QB'?></p>
+<div><p class="eyebrow"><?=h($data['year'])?> · <?=$data['off']?'Offseason':'Season'?> · <?=h($team['rules']??($team['dynasty']?'Dynasty':'Redraft'))?> · <?=$team['format']==='sf'?'Superflex':'1QB'?></p>
 <h1><?=h($team['name'])?></h1></div>
 <form class="switcher" method="get"><label for="league">Switch league · <?=count($teams)?></label>
 <div><select id="league" name="team"><?php foreach ($teams as $key=>$entry): ?>
@@ -197,6 +195,24 @@ foreach ($news['items']??[] as $item) {
 <div><small>Starters</small><strong><?=count(array_filter($players,fn($p)=>$p['starter']))?></strong></div>
 <div><small>Team stories</small><strong><?=count($stories)?></strong></div>
 </section>
+<?php if ($board=$team['leagueBoard']??[]): ?>
+<details class="panel standings">
+<summary><span><small><?=h($board['clock'])?> · Standings · <?=h($board['summary'])?></small><strong><?=h($board['next'])?></strong></span><span class="count-pill">League details</span></summary>
+<p>By win percentage, then points for. Ties count as half a win. <?= $board['spots']?(int)$board['spots'].' playoff places.':''?> Sleeper sets the bracket.</p>
+<div class="division-grid">
+<?php foreach ($board['groups'] as $group): ?>
+<div><h3><?=h($group['name'])?></h3><table><thead><tr><th>#</th><th>Team</th><th>W–L–T</th><th>PF</th><th>PA</th></tr></thead><tbody>
+<?php foreach ($group['rows'] as $row): $own=$row['id']==$team['mine']; ?>
+<tr class="<?=$own?'owned':''?>"><td><?=$row['rank']?></td><th scope="row"><?=h($row['name'])?><?=$own?' · You':''?></th><td><?=h($row['record'])?></td><td><?=number_format($row['pf'],2)?></td><td><?=number_format($row['pa'],2)?></td></tr>
+<?php endforeach ?></tbody></table></div>
+<?php endforeach ?></div>
+<?php foreach (['fixtures'=>'League matchups','bracket'=>'Playoff bracket'] as $section=>$heading): if (!$board[$section]) continue; ?>
+<h3><?=$heading?></h3><div class="fixture-grid">
+<?php foreach ($board[$section] as $match): ?>
+<article class="<?=$match['mine']?'owned':''?>"><small><?=h($match['title'])?></small><strong><?=h($match['a'])?> vs <?=h($match['b'])?></strong><?=h($match['result'])?></article>
+<?php endforeach ?></div><?php endforeach ?>
+</details>
+<?php endif ?>
 <?php else: ?><section class="panel draft"><h2>Draft capital</h2>
 <?php if (!$team['boards']): ?><p>No upcoming draft published for <?=h($data['year'])?>.</p>
 <?php else: foreach ($team['boards'] as $board): ?>

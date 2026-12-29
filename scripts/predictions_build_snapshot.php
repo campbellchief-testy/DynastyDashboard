@@ -34,11 +34,15 @@ try {
     if ($directory === null || $details === null) {
         throw new RuntimeException('player_directory.json and player_cache.json must both be readable.');
     }
-    $candidates = predictions_candidate_players($roster, $sleeperPlayers);
+    $native = getenv('DYNASTY_HOME') && isset($league['recent_scores']);
+    $idp = $native && array_intersect($league['roster_positions']??[],['IDP_FLEX','DL','DE','DT','LB','DB','CB','S','ILB','OLB','EDGE','FS','SS']);
+    $candidates = predictions_candidate_players($roster, $sleeperPlayers, (bool)$idp);
     $lock = null;
     if (getenv('DYNASTY_HOME')) {
         require_once dirname(__DIR__) . '/app/core.php';
-        $period = config()['predictions'] ?? null;
+        $period = getenv('DASHBOARD_MARKET_PERIOD')
+            ? json_decode(getenv('DASHBOARD_MARKET_PERIOD'),true,8,JSON_THROW_ON_ERROR)
+            : (config()['predictions'] ?? null);
         $current = $period && (string)$period['season'] === $season && (int)$period['week'] === $week;
         $lock = $current ? ($period['lock_at'] ?? null) : null;
         $local = $lock && strtotime($lock)>time() ? predictionNews() : [];
@@ -54,12 +58,29 @@ try {
     $players = [];
     foreach ($candidates as $candidate) {
         $playerId = (string) $candidate['player_id'];
-        if (!isset($projected[$playerId])) {
-            continue;
+        $projection=$projected[$playerId]??null;
+        if ($native) {
+            if (predictions_injury_adjustment($candidate['injury_status']??null,predictions_projection_config())===null) continue;
+            $history=array_column($league['recent_scores'],$playerId);
+            $position=$candidate['position'];
+            // Use actual Sleeper points, including bonuses. With no history only
+            // offensive players have a baseline, adjusted for reception scoring.
+            if (!$projection && !$history) continue;
+            $receptions=['QB'=>0,'WR'=>4,'TE'=>3,'RB'=>2];
+            $rec=(float)($league['scoring_settings']['rec']??0);
+            $estimate=$history ? array_sum($history)/count($history)
+                : $projection['heuristic_projection']+($rec-0.5)*$receptions[$position];
+            $projection??=['trade_value_percentile'=>null,'roster_role'=>$candidate['is_starter']?'starter':'bench',
+                'components'=>[],'input_hash'=>'','model_version'=>'idp'];
+            $projection['model_version']='sleeper-v1:'.$projection['model_version'];
+            $projection['heuristic_projection']=max(0,round($estimate,2));
+            $projection['components']['league_games']=count($history);
+            $projection['input_hash']=hash('sha256',json_encode([$projection,$candidate,$league['scoring_settings']??[],
+                $details[$playerId]['news_items']??[]],JSON_THROW_ON_ERROR));
         }
+        if (!$projection) continue;
         $detail = is_array($details[$playerId] ?? null) ? $details[$playerId] : [];
         $directoryPlayer = is_array($directory[$playerId] ?? null) ? $directory[$playerId] : [];
-        $projection = $projected[$playerId];
         $players[] = array_merge($candidate, [
             'age' => $detail['age'] ?? $directoryPlayer['age'] ?? null,
             'years_exp' => $detail['years_exp'] ?? $directoryPlayer['years_exp'] ?? null,
@@ -75,7 +96,7 @@ try {
             'input_hash' => $projection['input_hash'],
         ]);
     }
-    echo json_encode(($lock ? ['lock_at'=>$lock] : []) + [
+    echo json_encode(($native ? ['league_scoring'=>true] : []) + ($lock ? ['lock_at'=>$lock] : []) + [
         'season' => $season,
         'week' => $week,
         'league_id' => (string) ($league['league_id'] ?? ''),
