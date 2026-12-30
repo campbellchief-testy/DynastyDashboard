@@ -88,6 +88,18 @@ function sourceAllows(array $source, string $use): bool
     };
 }
 
+// Feeds can carry HTML entities inside XML or CDATA, including a second
+// layer of encoding. Return plain text. HTML views must still escape it.
+function newsText(string $text): string
+{
+    for ($pass=0;$pass<2 && str_contains($text,'&');$pass++) {
+        $decoded=html_entity_decode($text,ENT_QUOTES|ENT_HTML5|ENT_SUBSTITUTE,'UTF-8');
+        if ($decoded===$text) break;
+        $text=$decoded;
+    }
+    return trim(strip_tags($text));
+}
+
 function newsForUse(string $use): array
 {
     $sources=config()['sources']??[];
@@ -102,6 +114,9 @@ function newsForUse(string $use): array
         $date=strtotime($item['published_at']);
         if (!$date || $date<$cutoff || $date>time() || parse_url($item['url'],PHP_URL_SCHEME)!=='https' ||
             !in_array(strtolower(parse_url($item['url'],PHP_URL_HOST)??''),$source['hosts']??[],true)) continue;
+        // Also fix snapshots written before feed normalization was introduced.
+        $item['headline']=newsText($item['headline']);
+        if ($item['headline']==='') continue;
         $item['_rank']=storyWeight($item,$source,$now,$use==='Predictions');
         $allowed[]=$item;
     }

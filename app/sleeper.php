@@ -241,9 +241,17 @@ function updateTeams(?callable $get=null): string
                 $draft=upcomingDraft($league,$rosters,$trades,(int)$mine,$off?$year:$season+1,$get);
                 $boards=$draft['boards'];
                 unset($draft['boards']);
-                $teams[$id] = compact('mine','format','positions','dynasty','moves','draft') + [
+                // Standings already include the names during the season.
+                $leagueBoard=[];
+                $teamNames=[];
+                if (!$off && (isset($state['week']) || isset($league['status']))) {
+                    $leagueBoard=leagueBoard($league,$rosters,$state,(int)$mine,$get);
+                } else {
+                    try { $teamNames=leagueRosterNames($rosters,$get("league/$id/users")); }
+                    catch (RuntimeException|JsonException|TypeError $e) { /* Keep the team even if names are unavailable. */ }
+                }
+                $teams[$id] = compact('leagueBoard','teamNames','mine','format','positions','dynasty','moves','draft') + [
                     'type'=>(int)($league['settings']['type']??0),'rules'=>leagueFormat($league),'scoring'=>$league['scoring_settings']??[],
-                    'leagueBoard'=>!$off && (isset($state['week']) || isset($league['status'])) ? leagueBoard($league,$rosters,$state,(int)$mine,$get) : [],
                     'rosters'=>$byRoster,'reserve'=>$r['reserve']??[],'taxi'=>$r['taxi']??[],
                     'name'=>$league['name'],'season'=>$y,'record'=>implode('–',[
                     $record['wins']??0,$record['losses']??0,$record['ties']??0]),

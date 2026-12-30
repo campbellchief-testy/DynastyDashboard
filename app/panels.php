@@ -5,7 +5,7 @@
 <?php foreach ($ideas as $kind=>$card): ?>
 <div class="row"><b><?=['drop'=>'Consider dropping','shop'=>'Shop','target'=>'Target'][$kind]?></b>
 <strong><?=h($card['name'])?> · <?=h($card['position'])?></strong>
-<?=$kind==='target'?'Roster '.h($card['roster']):''?>
+<?php if ($kind==='target'): ?><span>From <?=h($card['team_name'])?></span><?php endif ?>
 <span><?=h(priceLabel($card))?></span>
 <?php if (defined('DASHBOARD_MOUNT')): ?><a href="<?=h(tradeLink($card['id'],$team['format'],$id))?>">Explore trade ↗</a><?php endif ?></div>
 <?php endforeach ?>

@@ -23,6 +23,20 @@ function bracketStage(array $game,int $last,bool $lower): string
     };
 }
 
+function leagueRosterNames(array $rosters,array $users): array
+{
+    $owners=$names=[];
+    foreach ($users as $user) {
+        $owners[$user['user_id']]=trim($user['metadata']['team_name']??'')
+            ?: trim($user['display_name']??'') ?: trim($user['username']??'');
+    }
+    foreach ($rosters as $roster) {
+        $rid=(int)$roster['roster_id'];
+        $names[$rid]=($owners[$roster['owner_id']??'']??'') ?: "Roster #$rid";
+    }
+    return $names;
+}
+
 function leagueBoard(array $league,array $rosters,array $state,int $mine,callable $get): array
 {
     $settings=$league['settings']??[];
@@ -30,14 +44,11 @@ function leagueBoard(array $league,array $rosters,array $state,int $mine,callabl
         try { return $get('league/'.$league['league_id'].'/'.$path)??[]; }
         catch (RuntimeException|JsonException|TypeError $e) { return []; }
     };
-    $owners=[];
-    foreach ($fetch('users') as $u) {
-        $owners[$u['user_id']]=trim($u['metadata']['team_name']??'') ?: ($u['display_name']??'');
-    }
-    $rows=$names=$groups=[];
+    $names=leagueRosterNames($rosters,$fetch('users'));
+    $rows=$groups=[];
     foreach ($rosters as $r) {
         $id=(int)$r['roster_id'];
-        $name=$names[$id]=($owners[$r['owner_id']??'']??'') ?: "Roster #$id";
+        $name=$names[$id];
         $s=$r['settings']??[];
         $w=$s['wins']??0; $l=$s['losses']??0; $t=$s['ties']??0;
         $pct=($w+0.5*$t)/max(1,$w+$l+$t);

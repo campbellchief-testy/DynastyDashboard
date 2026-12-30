@@ -4,11 +4,7 @@ require_once __DIR__.'/draft_needs.php';
 $draft=$team['draft']??[];
 $draftYear=$draft['year']??($data['off']?$data['year']:$data['year']+1);
 $needs=draftNeeds($team,$players,$directory);
-$teamNames=[];
-foreach ($team['leagueBoard']['groups']??[] as $group) {
-    foreach ($group['rows'] as $standing) $teamNames[$standing['id']]=$standing['name'];
-}
-$rosterName=fn($rid)=>$teamNames[$rid]??"roster #$rid";
+$rosterName=fn($rid)=>rosterLabel($team,$rid);
 $changes=$draft['changes']??[];
 $boards=$team['boards']??[];
 ?>

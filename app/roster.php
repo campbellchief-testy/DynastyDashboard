@@ -65,6 +65,17 @@ function directoryValues(): array
     return $directory;
 }
 
+function rosterLabel(array $team,int|string $rid): string
+{
+    if (!empty($team['teamNames'][$rid])) return $team['teamNames'][$rid];
+    foreach ($team['leagueBoard']['groups']??[] as $group) {
+        foreach ($group['rows'] as $row) {
+            if ((string)$row['id']===(string)$rid && !empty($row['name'])) return $row['name'];
+        }
+    }
+    return "Roster #$rid";
+}
+
 // Conservative shortlist. No transactions are submitted to Sleeper.
 function shortlist(array $team,array $directory): array
 {
@@ -114,6 +125,9 @@ function shortlist(array $team,array $directory): array
                 $ideas['target']=$buy;
             }
         }
+    }
+    if (isset($ideas['target'])) {
+        $ideas['target']['team_name']=rosterLabel($team,$ideas['target']['roster']);
     }
     return $ideas;
 }

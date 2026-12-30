@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (PHP_SAPI!=='cli') exit;
 require __DIR__.'/../app/sleeper.php';
+require __DIR__.'/../app/roster.php';
 require __DIR__.'/../app/draft_needs.php';
 function verifyDraft(bool $ok): void {
     if (!$ok) throw new RuntimeException('Draft check failed at '.debug_backtrace()[0]['line']);

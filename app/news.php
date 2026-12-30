@@ -103,6 +103,8 @@ function fetchNewsFeed(array $source,array $previous,?array &$validators,?string
 
 function nameKey(string $text): string
 {
+    // Match possessive headlines without changing apostrophes inside names.
+    $text=preg_replace("/['’]s\\b/i",'',$text);
     return trim(preg_replace('/[^a-z0-9]+/', ' ', str_replace(["'",'’','.'],'',strtolower($text))));
 }
 
@@ -177,7 +179,7 @@ function updateNews(): string
             $invalid=$expired=$unapproved=0;
             foreach (array_slice($raw,0,500) as $item) {
                 $url=trim($item['url']??'');
-                $headline=trim(strip_tags($item['headline']??''));
+                $headline=newsText($item['headline']??'');
                 $date=articleTime($source['url']??'', $item['published_at']??'',time());
                 if (!$headline || strlen($headline)>600 || !$date || !filter_var($url,FILTER_VALIDATE_URL)) {
                     $invalid++;
@@ -192,7 +194,7 @@ function updateNews(): string
                     $unapproved++;
                     continue;
                 }
-                $text=nameKey($headline.' '.substr($item['body']??'',0,1500));
+                $text=nameKey($headline.' '.newsText(substr($item['body']??'',0,1500)));
                 $matches=[];
                 if (isset($names[nameKey($item['player_name']??'')])) {
                     $matches[]=$names[nameKey($item['player_name'])];

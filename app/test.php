@@ -6,7 +6,7 @@ if (($argv[1]??'')==='mock') {
     while ($line=fgets(STDIN)) {
         $msg=json_decode($line,true);
         if (!isset($msg['id'])) continue;
-        $item=['headline'=>'Test Player returns to practice','url'=>'https://news.example/test','published_at'=>gmdate('c')];
+        $item=['headline'=>'Test Player&#39;s return to practice','url'=>'https://news.example/test','published_at'=>gmdate('c')];
         $result=$msg['id']===1 ? ['protocolVersion'=>'2025-06-18'] : ['structuredContent'=>['items'=>[
             $item,$item,['url'=>'https://evil.example/']+$item,['published_at'=>'2020-01-01']+$item,
         ]]];
@@ -42,6 +42,7 @@ $get=function($route) use (&$phase,&$trades,$year) {
         'user/101/leagues/nfl/'.($year-1)=>[],
         'league/77/rosters'=>[['roster_id'=>1,'owner_id'=>'101','settings'=>['wins'=>9,'losses'=>4],'players'=>[1,2,3,4,5],'starters'=>[1,2],'taxi'=>[5]],
             ['roster_id'=>2,'owner_id'=>'102','players'=>[6]]],
+        'league/77/users'=>[['user_id'=>'102','display_name'=>'Manager','metadata'=>['team_name'=>'North & South']]],
         'league/77/traded_picks'=>$trades,
         'league/77/drafts'=>[['season'=>$year,'status'=>'pre_draft','type'=>'snake','settings'=>['teams'=>2,'rounds'=>2],
             'slot_to_roster_id'=>[1=>1,2=>2]]],
@@ -66,6 +67,11 @@ foreach ([1,2,3,4,5,6] as $id) {
 }
 updatePlayers($players);
 $ideas=shortlist($team,$directory);
+check($ideas['target']['team_name']==='North & South' && $ideas['target']['roster']===2,'offseason target uses the league team name');
+$inSeason=array_replace($team,['teamNames'=>[], 'leagueBoard'=>['groups'=>[['rows'=>[['id'=>2,'name'=>'Western Stars']]]]]]);
+check(shortlist($inSeason,$directory)['target']['team_name']==='Western Stars','target matches standings for this league');
+check(leagueRosterNames([['roster_id'=>2,'owner_id'=>'102']],[['user_id'=>'102','display_name'=>'Manager']])[2]==='Manager'
+    && rosterLabel([],2)==='Roster #2','manager and unnamed roster fallbacks');
 check(array_column($ideas,'id')===['3','4','6'],'drop, shop and opponent target with taxi and starters protected');
 $summary=updateNews();
 check(str_contains($summary,'1/2 sources ready') && str_contains($summary,'Offline') &&
@@ -78,6 +84,17 @@ updateNews();
 check(count(snapshot('news')['items'])===1 && snapshot('news')['items'][0]['player_name']==='Test Player','MCP, host filtering, recency, deduplication and player matching');
 $original=snapshot('news');
 $story=$original['items'][0];
+check($story['headline']==="Test Player's return to practice",'feed entities decoded before storage');
+$cached=$story;
+$cached['headline']='One day later, John Harbaugh denied cutting Cam Skattebo&#39;s carries over sideline incident';
+saveSnapshot('news',['items'=>[$cached]]);
+foreach (['Display','Chat','Roster AI','Predictions'] as $use) {
+    $clean=newsForUse($use)[0];
+    check(str_contains($clean['headline'],"Skattebo's carries") && $clean['url']===$cached['url'],"cached apostrophe and unchanged link for $use");
+}
+saveSnapshot('news',$original);
+check(newsText('D&amp;#39;Andre &amp; &lt;b&gt;Co&lt;/b&gt;')==="D'Andre & Co" &&
+    nameKey("D’Andre Swift’s carries")==='dandre swift carries','nested entities, markup and possessive names');
 check($story['player_id']==='1' && count(predictionNews()[1])===1,'direct player ID match for predictions');
 check(!sourceAllows([], 'Chat') && !sourceAllows(['ai_allowed'=>true], 'Predictions') &&
     !sourceAllows(['ai_allowed'=>true,'predictions_allowed'=>true,'kind'=>'rumour'],'Predictions'),'separate model permissions');
@@ -108,6 +125,8 @@ $raw=fetchNewsFeed($source,$validators,$validators,$notice,$fetch);
 check($raw[0]['headline']==='Recovered' && $validators===null &&
     $attempts[1]===['https://www.espn.co.uk/espn/rss/nfl/news',[]],'ESPN alternate feed uses no primary validators');
 $xml='<rss version="2.0"><channel><item><title>Practice report</title></item></channel></rss>';
+$encoded=str_replace('Practice report','<![CDATA[Cam Skattebo&#39;s workload &amp; role]]>',$xml);
+check(newsText(parseRssBody($encoded,200)[0]['headline'])==="Cam Skattebo's workload & role",'RSS CDATA entities');
 check(parseRssBody($xml,202)[0]['headline']==='Practice report','HTTP 202 with RSS is parsed');
 foreach (['','<html>Unavailable</html>','<rss><channel/></rss>'] as $body) {
     try { parseRssBody($body,202); $rejected=false; }
