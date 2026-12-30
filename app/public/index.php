@@ -72,7 +72,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
             }
             home('?team='.urlencode($id).'&player='.urlencode($focus).'#player-'.rawurlencode($focus));
         }
-        home('?team='.urlencode($id).'#chat');
+        $anchor=isset($_SESSION['chatError'])?'chat-error':(isset($_POST['clear'])?'chat':'latest-answer');
+        home('?team='.urlencode($id).'&chat#'.$anchor);
     }
     if (isset($_POST['password'])) {
         $ip=$_SERVER['REMOTE_ADDR'];
@@ -107,7 +108,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <title><?=isset($_GET['overview'])?'League overview':'Team dashboard'?> · Dynasty HQ</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
 <link rel="stylesheet" href="<?=defined('DASHBOARD_MOUNT')?'predictions/assets/predictions.css':'?theme'?>">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
+<?php if ($chat): ?><script defer src="adviser.js?v=1"></script><?php endif ?>
 <link rel="stylesheet" href="navigation.css?v=1">
 <body>
 <?php
@@ -251,7 +253,7 @@ if ($group!==$p['starter']): $group=$p['starter']; ?>
     'error_fallback','stale_cache_after_error'=>'The latest AI review was unavailable.',
     default=>'No current review. Run Roster analysis in Admin to update this team.',
 }?></p><?php endif ?>
-<?php if ($personal): ?><small>Personal review · <?=gmdate('M j, H:i',$personal['time'])?> UTC</small><p class="answer"><?=h($personal['answer'])?></p><?php endif ?>
+<?php if ($personal): ?><small>Personal review · <?=gmdate('M j, H:i',$personal['time'])?> UTC</small><div class="adviser-copy"><?=adviserHtml($personal['answer'])?></div><?php endif ?>
 <?php if ($selected===$pid && isset($_SESSION['reviewError'])): ?><p role="alert"><?=h($_SESSION['reviewError'])?></p><?php unset($_SESSION['reviewError']); endif ?>
 <p><b><?=h($p['pos'])?> depth</b> · <?=h(implode(', ',array_diff($depth[$p['pos']],[$p['name']])) ?: 'No other player at this position')?></p>
 <?php if (isset($review['contracts'][$pid])): ?><p><?=h($review['contracts'][$pid])?> · Over The Cap</p><?php endif ?>
@@ -259,7 +261,7 @@ if ($group!==$p['starter']): $group=$p['starter']; ?>
 <div class="actions">
 <?php if ($team['dynasty'] && defined('DASHBOARD_MOUNT') && isset($directory[$pid])): ?>
 <a class="pill" href="<?=h(tradeLink($pid,$team['format'],$id))?>">Explore trade ↗</a><?php endif ?>
-<?php if ($chat): ?><form method="post"><?=token()?><input type="hidden" name="team" value="<?=h($id)?>">
+<?php if ($chat): ?><form method="post" data-adviser="Reviewing this player"><?=token()?><input type="hidden" name="team" value="<?=h($id)?>">
 <button name="focus" value="<?=h($pid)?>"><?=$personal?'Refresh':'Get'?> AI review</button></form><?php endif ?>
 </div>
 <?php if ($chat): ?><p class="fine">AI reviews send this roster and approved news to OpenAI. API charges apply.</p><?php endif ?>

@@ -219,9 +219,9 @@ function deploySite(array $flags): void
         }
         checkFileSyntax($path);
     }
-    foreach (['style.css','navigation.css','assets/trade-calculator.css','assets/trade-calculator.js',
+    foreach (['style.css','navigation.css','adviser.js','assets/trade-calculator.css','assets/trade-calculator.js',
         'predictions/assets/predictions.css','predictions/assets/predictions.js'] as $asset) {
-        $from=in_array($asset,['style.css','navigation.css'],true) ? 'app/public' : 'web';
+        $from=in_array($asset,['style.css','navigation.css','adviser.js'],true) ? 'app/public' : 'web';
         if (!copy("$source/$from/$asset","$stage/$asset") || !chmod("$stage/$asset",0644)) {
             throw new RuntimeException("Cannot stage $asset");
         }

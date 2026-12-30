@@ -154,3 +154,7 @@ else {
     foreach (glob("$dir/*") as $file) unlink($file);
     rmdir($dir);
 }
+
+$formatted=adviserHtml("**QB stability**\n\n### Next season\n- **Bo Nix**\n- Maye & Hurts\n\n1. Hold\n2. Shop\n\n**Bottom line** &#x20;");
+check($formatted==='<p><strong>QB stability</strong></p><h3>Next season</h3><ul><li><strong>Bo Nix</strong></li><li>Maye &amp; Hurts</li></ul><ol><li>Hold</li><li>Shop</li></ol><p><strong>Bottom line</strong></p>','adviser headings, bold, lists and spacing');
+check(adviserHtml('**<script>alert(1)</script>**')==='<p><strong>&lt;script&gt;alert(1)&lt;/script&gt;</strong></p>','adviser text cannot insert HTML');

@@ -43,7 +43,6 @@ summary{cursor:pointer;font-weight:700}
 .row a{font-weight:600;font-size:13px}
 .story{display:block;line-height:1.55;font-weight:600}
 .story small{margin-bottom:5px}
-.answer{white-space:pre-wrap;overflow-wrap:anywhere}
 .squad .section-heading{margin-bottom:4px}
 .squad .panel-copy{font-size:13px}
 .outlook,.scout{background:var(--card-bg);padding:16px 18px;border-radius:7px;border-left:3px solid var(--bears-orange);margin-bottom:14px;overflow-wrap:anywhere}
@@ -143,3 +142,34 @@ nav a[aria-current=page]{background:#ff83321c;border-color:#ff9958;color:#ffb47c
 .overview .rounds{width:16%}
 .overview .needs{width:11%}
 }
+
+/* Roster adviser */
+#chat,.adviser,#chat-error{scroll-margin-top:22px}
+#chat summary{font-size:17px;color:#fff}
+.conversation{max-width:860px;margin:14px auto 0}
+.question,.adviser{margin:18px 0;padding:18px 22px;border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere}
+.question{margin-left:auto;width:fit-content;max-width:88%;background:#233553;border-bottom-right-radius:3px}
+.question p{white-space:pre-wrap;color:#f0f4ff;margin:6px 0 0}
+.question small{color:#b3cdfc}
+.adviser{background:#101b2d;border-top-left-radius:3px;border-left:3px solid var(--bears-orange)}
+.adviser>small{color:#ff9958;margin-bottom:12px}
+.adviser-copy,.adviser-copy p{color:#cbd7e8;line-height:1.65;font-size:15px;overflow-wrap:anywhere}
+.adviser-copy strong{color:#fff;font-weight:700}
+.adviser-copy h3{font:700 17px/1.35 Inter,system-ui,sans-serif;text-transform:none;letter-spacing:normal;color:#ffb680;margin:20px 0 7px;padding-top:14px;border-top:1px solid var(--border)}
+.adviser-copy :first-child{margin-top:0}
+.adviser-copy h3:first-child{padding-top:0;border:0}
+.adviser-copy ul,.adviser-copy ol{padding-left:22px;margin:8px 0 12px}
+.adviser-copy li{padding-left:4px;margin:5px 0}
+.adviser-copy li::marker{color:#ff9958;font-weight:700}
+.adviser-copy>:last-child{margin-bottom:0}
+.conversation textarea{cursor:text;resize:vertical;line-height:1.5;padding:14px}
+.adviser-status{display:inline-flex;align-items:center;gap:9px;color:#ffbf91;font:600 14px/1.5 Inter,system-ui,sans-serif;max-width:100%;padding:8px 0;vertical-align:middle}
+[data-adviser][aria-busy] button{cursor:wait;opacity:.6}
+[data-adviser][aria-busy] button:first-of-type{display:none}
+.adviser-dots{display:inline-flex;gap:4px}
+.adviser-dots i{width:6px;height:6px;border-radius:50%;background:#ff9149;animation:adviser-pulse 1.1s ease-in-out infinite}
+.adviser-dots i:nth-child(2){animation-delay:.14s}
+.adviser-dots i:nth-child(3){animation-delay:.28s}
+@keyframes adviser-pulse{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-5px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.adviser-dots i{animation:none}}
+@media(max-width:580px){.adviser,.question{padding:14px}.adviser-copy,.adviser-copy p{font-size:14px}.question{max-width:96%}}

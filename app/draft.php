@@ -63,6 +63,6 @@ foreach ($early['rounds'] as $round=>$selection):
 <?php endforeach ?>
 </div>
 <p class="fine">Depth estimates use lineup slots, scoring and available player values. Projected picks assume the same draft length next year. TBD means the slot is unknown.</p>
-<?php if ($chat): ?><form method="post"><?=token()?><input type="hidden" name="team" value="<?=h($id)?>">
+<?php if ($chat): ?><form method="post" data-adviser="Building your draft plan"><?=token()?><input type="hidden" name="team" value="<?=h($id)?>">
 <button class="quiet" name="question" value="Give me a short next-season draft plan for rounds one and two. Use my actual picks, trades, scoring and roster depth. If I lack a pick, suggest an alternative. Distinguish projected ownership and avoid guessing slots or prospects.">Ask AI for a draft plan ↗</button> <span class="fine">API charges apply</span></form><?php endif ?>
 </section>

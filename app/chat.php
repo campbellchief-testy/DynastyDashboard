@@ -62,3 +62,44 @@ function ask(array $payload): string
     if (!$raw || curl_getinfo($curl,CURLINFO_RESPONSE_CODE)!==200) throw new RuntimeException('Chat unavailable');
     return chatAnswer(json_decode($raw,true,64,JSON_THROW_ON_ERROR));
 }
+
+// Render a small Markdown subset. Escape all text first so neither HTML nor
+// model-generated links can introduce executable markup.
+function adviserHtml(string $text): string
+{
+    $inline=static function(string $line): string {
+        $safe=htmlspecialchars($line,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        return preg_replace('/\*\*([^*]+)\*\*/','<strong>$1</strong>',$safe)??$safe;
+    };
+    $text=str_replace(['\\*','\\#','\\-','&#x20;','&#32;'],['*','#','-',' ',' '],$text);
+    $html='';
+    $block='';
+    foreach (preg_split('/\R/u',$text)?:[] as $raw) {
+        $line=trim($raw);
+        $kind=$line===''?'':'p';
+        if (preg_match('/^#{1,6}\s+(.+)$/u',$line,$match)) {
+            $kind='h3';
+            $line=$match[1];
+        } elseif (preg_match('/^([-*+•]|\d+[.)])\s+(.+)$/u',$line,$match)) {
+            $kind=ctype_digit($match[1][0])?'ol':'ul';
+            $line=$match[2];
+        }
+        if ($block!==$kind) {
+            if ($block!=='') $html.="</$block>";
+            if ($kind!=='') $html.="<$kind>";
+            $block=$kind;
+        } elseif ($kind==='p') {
+            $html.='<br>';
+        }
+        $content=$inline($line);
+        if ($kind==='h3') {
+            $html.=$content.'</h3>';
+            $block='';
+        } elseif ($kind==='ul' || $kind==='ol') {
+            $html.='<li>'.$content.'</li>';
+        } else {
+            $html.=$content;
+        }
+    }
+    return $html.($block!==''?"</$block>":'');
+}

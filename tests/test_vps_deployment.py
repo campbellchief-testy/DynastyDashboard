@@ -121,6 +121,9 @@ class DeploymentTest(unittest.TestCase):
             self.assertNotIn(secret,admin_page)
             team_page=page("index.php",params="team=1&chat")
             self.assertIn('id="chat" open',team_page)
+            self.assertTrue((public / "adviser.js").is_file())
+            self.assertIn('data-adviser="Reviewing your roster"',team_page)
+            self.assertIn('src="adviser.js',team_page)
             self.assertIn("Roster chat",team_page)
             self.assertNotIn(secret,team_page)
             legacy = root / "old.sqlite"
