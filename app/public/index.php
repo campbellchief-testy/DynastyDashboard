@@ -27,9 +27,34 @@ $role=$_SESSION['role']??'';
 $error='';
 $chat=$role && !empty($cfg['chat']) && chatKey()!=='';
 $report=$cfg['dir'].'/report.html';
-if ($role && isset($_GET['report']) && is_file($report)) {
-    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    readfile($report);
+$analysis=$role && isset($_GET['report']);
+$reportTeam='';
+if ($role && ($analysis || isset($_GET['report-body'])) && is_string($_GET['team']??null)
+    && ctype_digit($_GET['team']) && isset(snapshot('teams')['teams'][$_GET['team']])) {
+    $reportTeam=$_GET['team'];
+    if ($analysis) $_SESSION['dashboard_team']=$reportTeam;
+}
+if (isset($_GET['report-body'])) {
+    // Only the isolated document receives the generated HTML. Keep session
+    // controls, POST forms and dashboard scripts outside its sandbox.
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'; base-uri 'none'; form-action 'none'");
+    if (!$role || !is_file($report)) {
+        http_response_code($role?404:403);
+        exit('Analysis unavailable. Return to the dashboard.');
+    }
+    $html=(string)file_get_contents($report);
+    // Expand the matching league before the browser follows the frame fragment.
+    // Keep the generated file unchanged and the report sandbox script-free.
+    if ($reportTeam!=='') {
+        $target='<details class="league-details" id="league-'.$reportTeam.'"';
+        if (str_contains($html,$target)) {
+            $html=preg_replace('/(<details class="league-details" id="league-[0-9]+") open>/', '$1>', $html)??$html;
+            $html=str_replace($target.'>', $target.' open>', $html);
+        } else {
+            $html=str_replace('<body>','<body><p role="status">This league is missing from the latest report. Showing all leagues.</p>',$html);
+        }
+    }
+    echo str_replace('</head>', '<style>.site-header .brand-title,.site-header .calc-link{display:none}.site-header{border-bottom:0}.site-header .header-meta{gap:10px}</style></head>', $html);
     exit;
 }
 if ($_SERVER['REQUEST_METHOD']==='POST') {
@@ -105,29 +130,39 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 ?>
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?=isset($_GET['overview'])?'League overview':'Team dashboard'?> · Dynasty HQ</title>
+<title><?=$analysis?'Analysis':(isset($_GET['overview'])?'League overview':'Team dashboard')?> · Dynasty HQ</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
 <link rel="stylesheet" href="<?=defined('DASHBOARD_MOUNT')?'predictions/assets/predictions.css':'?theme'?>">
-<link rel="stylesheet" href="style.css?v=7">
-<?php if ($chat): ?><script defer src="adviser.js?v=1"></script><?php endif ?>
+<link rel="stylesheet" href="style.css?v=8">
+<?php if ($chat && !$analysis): ?><script defer src="adviser.js?v=1"></script><?php endif ?>
 <link rel="stylesheet" href="navigation.css?v=1">
-<body>
+<body<?=$analysis?' class="analysis-page"':''?>>
 <?php
-$active=isset($_GET['admin']) && $role==='admin'?'Admin':(isset($_GET['overview'])?'Overview':'Teams');
+$active=$analysis?'Analysis':(isset($_GET['admin']) && $role==='admin'?'Admin':(isset($_GET['overview'])?'Overview':'Teams'));
 if ($role && $active==='Teams') {
     $data=snapshot('teams');
     $teams=$data['teams']??[];
     $id=is_string($_GET['team']??null)?$_GET['team']:(string)array_key_first($teams);
     $team=$teams[$id]??null;
-    if ($team) $_SESSION['dashboard_team']=$id;
+    if ($team) {
+        $_SESSION['dashboard_team']=$id;
+        $reportTeam=$id;
+    }
 }
-dashboardHeader($active);
-?>
+dashboardHeader($active,analysisTeam:$reportTeam);
+if ($analysis && is_file($report)): ?>
+<?php $reportUrl='?report-body'.($reportTeam!==''?'&team='.$reportTeam.'#league-'.$reportTeam:''); ?>
+<iframe class="analysis-report" title="League analysis report" sandbox src="<?=h($reportUrl)?>"></iframe>
+</body></html>
+<?php exit; endif ?>
+
 <main class="main">
 <?php if (!$role): ?>
 <form class="login login-panel panel stack-form" method="post"><?=token()?><small>Private access</small><h1>Welcome back</h1>
 <label>Password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
 <p role="alert"><?=h($error)?></p><button>Open dashboard →</button></form>
+<?php elseif ($analysis): ?>
+<h1>Analysis</h1><p>No report yet. Run Roster analysis in Admin to generate one.</p>
 <?php elseif (isset($_GET['admin']) && $role==='admin'): ?>
 <small>Administration</small><h1>Refresh data</h1>
 <p>Jobs run on the next worker tick. Reload to check progress. Times in UTC.</p>

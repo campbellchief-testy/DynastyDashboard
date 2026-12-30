@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-function dashboardHeader(string $active, ?string $back=null): void
+function dashboardHeader(string $active, ?string $back=null, string $analysisTeam=''): void
 {
     $base=defined('DASHBOARD_MOUNT') ? DASHBOARD_MOUNT : './';
     $role=$_SESSION['role']??'';
@@ -13,7 +13,9 @@ function dashboardHeader(string $active, ?string $back=null): void
         $links['Trade calculator']=$base.'trade_calculator.php'.$suffix;
         $links['Predictions']=$base.'predictions/';
     }
-    if ($role && is_file(config()['dir'].'/report.html')) $links['Analysis']=$base.'?report';
+    if ($role && is_file(config()['dir'].'/report.html')) {
+        $links['Analysis']=$base.'?report'.(ctype_digit($analysisTeam)?'&team='.$analysisTeam:'');
+    }
     if ($role==='admin') $links['Admin']=$base.'?admin';
     ?>
 <header class="site-header hq-header">
