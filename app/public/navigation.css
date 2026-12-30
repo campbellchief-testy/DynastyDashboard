@@ -1,0 +1,14 @@
+.hq-header.site-header{background:#121a29;border-bottom:3px solid #f47721;padding:0 24px;font-family:Inter,system-ui,sans-serif}
+.hq-header .header-inner,.hq-header .hq-tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap;max-width:1400px;margin:auto;padding:16px 0;justify-content:space-between}
+.hq-header .header-brand{display:flex;align-items:baseline;gap:12px;text-decoration:none}
+.hq-header .brand-title{font:800 28px/1.2 'Barlow Condensed',system-ui,sans-serif;color:#fff;letter-spacing:.04em;text-transform:uppercase}
+.hq-header .brand-title span{color:#f47721}
+.hq-header .brand-sub{font:500 12px Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#aebcd0}
+.hq-header .header-meta,.hq-header .hq-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hq-header form{margin:0}
+.hq-header nav a,.hq-header button{display:inline-block;cursor:pointer;text-decoration:none;font:500 12px Inter,system-ui,sans-serif;letter-spacing:normal;text-transform:none;color:#c3ccda;border:1px solid #334159;background:#1c2639;border-radius:24px;padding:7px 13px}
+.hq-header nav a:hover,.hq-header button:hover,.hq-header a[aria-current]{background:#ff83321c;border-color:#ff9958;color:#ffb47c}
+.hq-header :focus-visible{outline:2px solid #ff9958;outline-offset:3px}
+.hq-header .hq-tools{border-top:1px solid #334159;padding:9px 0;justify-content:flex-start}
+.hq-header .hq-tools a{background:transparent;border:none;padding:5px 8px}
+@media(max-width:600px){.hq-header.site-header{padding:0 14px}.hq-header .header-meta{gap:6px}.hq-header nav a,.hq-header button{padding:6px 10px}.hq-header .brand-sub{font-size:10px}}

@@ -199,8 +199,8 @@ function deploySite(array $flags): void
     foreach (['index','league','card','submit','history','leaderboard','results'] as $page) {
         $routes["predictions/$page.php"]="web/predictions/$page.php";
     }
-    $files=['app/credentials.php','app/core.php','app/roster.php','app/chat.php','app/session.php','app/site.php',
-        'app/feeds.json','app/panels.php','app/overview.php','web/includes/trade_calculator_data.php','web/trade_calculator_lib.php'];
+    $files=['app/navigation.php','app/credentials.php','app/core.php','app/roster.php','app/chat.php','app/chat_panel.php','app/session.php','app/site.php',
+        'app/feeds.json','app/panels.php','app/overview.php','app/draft.php','app/draft_needs.php','web/includes/trade_calculator_data.php','web/trade_calculator_lib.php'];
     foreach (['authorised_users','bootstrap','cards','csrf','database','json','predictions','projection',
               'projection_config','results_data','sleeper'] as $lib) {
         $files[]="web/predictions/includes/$lib.php";
@@ -219,9 +219,9 @@ function deploySite(array $flags): void
         }
         checkFileSyntax($path);
     }
-    foreach (['style.css','assets/trade-calculator.css','assets/trade-calculator.js',
+    foreach (['style.css','navigation.css','assets/trade-calculator.css','assets/trade-calculator.js',
         'predictions/assets/predictions.css','predictions/assets/predictions.js'] as $asset) {
-        $from=$asset==='style.css' ? 'app/public' : 'web';
+        $from=in_array($asset,['style.css','navigation.css'],true) ? 'app/public' : 'web';
         if (!copy("$source/$from/$asset","$stage/$asset") || !chmod("$stage/$asset",0644)) {
             throw new RuntimeException("Cannot stage $asset");
         }

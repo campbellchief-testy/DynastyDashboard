@@ -79,17 +79,56 @@ class DeploymentTest(unittest.TestCase):
                 for expected in ['Eastern #1','#2 of 10','136–85–17','Third place','W17 vs A &lt; B','?team=17']:
                     self.assertIn(expected,html)
                 self.assertNotIn(secret,html)
+                con.execute("INSERT INTO players VALUES('42','Test','WR','GB','')")
+                teams["1"].update(dynasty=True,positions=["QB","SUPER_FLEX","WR"],players=["42"],
+                                  draft={"year":2027,"changes":[{"year":2027,"round":1,"incoming":False}]},
+                                  boards=[{"projected":True,"picks":[{"round":1,"own":False},
+                                                                      {"round":2,"own":True},
+                                                                      {"round":2,"own":False}]}])
+                teams["2"].update(draft={"year":2028,"changes":[{"year":2028,"round":1,"incoming":False}]},
+                                  boards=[{"picks":[{"round":2,"slot":7,"own":True}]}])
+                html=render()
+                for expected in ['2027</strong> · 1 first', '2028</strong> · 0 firsts',
+                                 "Ownership pending in 15 leagues","R1 · Traded","2.07",
+                                 "2 picks · 1 acquired","2027 projected","?team=1#draft","QB <strong>1"]:
+                    self.assertIn(expected,html)
                 del teams["1"]["leagueBoard"]
                 self.assertIn("Refresh Teams and picks",render())
+            self.assertTrue((public / "navigation.css").exists())
+            with closing(sqlite3.connect(db)) as con:
+                teams["1"].update(season=2026,mine=1,rosters={"1":["42"]},starters=["42"],
+                                  taxi=[],reserve=[],moves={},boards=[],draft={"year":2027,"note":"Pending"})
+                payload = {"account":{"login":"fixture","id":"123","name":"fixture"},
+                           "teams":teams,"off":False,"year":2026}
+                con.execute("UPDATE snapshots SET payload=? WHERE kind='teams'",(json.dumps(payload),))
+                con.commit()
+            def page(route, role="viewer", params=""):
+                return php("-r", """session_name('dynasty'); session_start();
+                    $_SESSION=['role'=>$argv[1],'active'=>time(),'dashboard_team'=>'1'];
+                    session_write_close(); $_SERVER['REQUEST_METHOD']='GET';
+                    parse_str($argv[2],$_GET); require '../httpdocs/dashboard/'.$argv[3];""",
+                    role,params,route)
+            for route in ["trade_calculator.php","predictions/history.php","predictions/leaderboard.php",
+                          "predictions/results.php"]:
+                rendered = page(route, params="team=1")
+                for link in ["?overview","?team=1","trade_calculator.php?team=1","predictions/"]:
+                    self.assertIn('href="/dashboard/'+link+'"',rendered)
+                self.assertNotIn('href="/dashboard/?admin"',rendered)
+                self.assertIn('action="/dashboard/"',rendered)
+                self.assertNotIn(secret,rendered)
+            admin_page=page("index.php","admin","admin")
+            self.assertIn("Enabled · Open a team",admin_page)
+            self.assertNotIn(secret,admin_page)
+            team_page=page("index.php",params="team=1&chat")
+            self.assertIn('id="chat" open',team_page)
+            self.assertIn("Roster chat",team_page)
+            self.assertNotIn(secret,team_page)
             legacy = root / "old.sqlite"
             php("-r", 'require "web/predictions/includes/database.php"; predictions_database("../old.sqlite");')
             with closing(sqlite3.connect(legacy)) as old:
                 old.execute("INSERT INTO prediction_cards VALUES(7,'a','b','c','d','e',2026,4,'submitted','test',NULL,0)")
                 old.execute("INSERT INTO predictions VALUES(9,7,'m','42','Test','WR','GB','OVER',12.5,12,0,12,'v','PENDING',NULL)")
                 old.commit()
-            with closing(sqlite3.connect(db)) as con:
-                con.execute("INSERT INTO players VALUES('42','Test','WR','GB','')")
-                con.commit()
             php("scripts/import_predictions.php", str(legacy))
             php("scripts/import_predictions.php", str(legacy), ok=False)
             php("scripts/deploy.php", "--skip-python")

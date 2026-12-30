@@ -37,6 +37,9 @@ try {
         if ($selectedLeague === null) {
             throw new DomainException('That league is not available for this Sleeper user.');
         }
+        if (defined('DASHBOARD_MOUNT') && isset($teamsSnapshot['teams'][$requestedLeagueId])) {
+            $_SESSION['dashboard_team']=$requestedLeagueId;
+        }
         $_SESSION['predictions_league'] = [
             'league_id' => (string) $selectedLeague['league_id'],
             'name' => (string) ($selectedLeague['name'] ?? 'Sleeper league'),
@@ -88,15 +91,15 @@ $season = (string) ($_SESSION['predictions_season'] ?? '');
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/predictions.css">
-</head>
+<?php if (defined('DASHBOARD_MOUNT')): ?><link rel="stylesheet" href="/dashboard/navigation.css?v=1"><?php endif ?></head>
 <body>
-<header class="site-header">
+<?php if (defined('DASHBOARD_MOUNT')): dashboardHeader('Predictions'); else: ?><header class="site-header">
   <div class="header-inner">
     <div class="header-brand"><div class="brand-title">Dynasty <span>HQ</span></div><div class="brand-sub">Fantasy Predictions</div></div>
     <div class="header-meta"><span class="meta-pill"><?php echo predictions_escape($identity['display_name']); ?> · <?php echo predictions_escape($season); ?></span><?php if (!defined('DASHBOARD_MOUNT')): ?><a class="nav-link" href="index.php">Change user</a><?php endif ?>
     <a class="nav-link" href="history.php">History</a><a class="nav-link" href="../">Dashboard</a></div>
   </div>
-</header>
+</header><?php endif ?>
 <main class="main">
   <section class="hero compact"><h1>Dynasty HQ Fantasy Predictions</h1><p class="subtitle"><?php echo !empty($inSeason) ? 'NFL Week '.(int)($_SESSION['predictions_week']??0) : 'New cards pause outside the NFL regular season.'; ?></p></section>
   <?php if ($error !== null): ?><div class="alert alert-error" role="alert"><?php echo predictions_escape($error); ?></div><?php endif; ?>

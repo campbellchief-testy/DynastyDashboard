@@ -75,6 +75,12 @@ function draftBoard(array $rosters, array $drafts, array $trades, int $mine, int
     foreach ($drafts as $draft) {
         if ((int)$draft['season']!==$year || $draft['status']==='complete') continue;
         $settings = $draft['settings'];
+        $used=[];
+        foreach ($draft['selections']??[] as $selection) {
+            $slot=$selection['draft_slot']??null;
+            if (!$slot || empty($selection['round'])) throw new RuntimeException('Draft slot unavailable');
+            $used[$selection['round']][$slot]=true;
+        }
         $slots = $draft['slot_to_roster_id'] ?? [];
         if (!$slots) {
             foreach ($draft['draft_order']??[] as $user=>$slot) {
@@ -85,6 +91,7 @@ function draftBoard(array $rosters, array $drafts, array $trades, int $mine, int
         $type = $draft['type'];
         $picks = [];
         $rounds = (int)($settings['rounds']??0);
+        if (!$rounds) throw new RuntimeException('Draft rounds unavailable');
         for ($round=1; $round<=$rounds; $round++) {
             foreach ($origins as $origin) {
                 $owner = $origin;
@@ -93,6 +100,8 @@ function draftBoard(array $rosters, array $drafts, array $trades, int $mine, int
                 }
                 if ($owner!=$mine) continue;
                 $slot = array_search($origin,$slots);
+                if ($used && !$slot) throw new RuntimeException('Draft order unavailable');
+                if ($slot && isset($used[$round][$slot])) continue;
                 $number = null;
                 if ($slot && $slot<=$size && in_array($type,['snake','linear'],true)) {
                     $reverse = $type==='snake' && $round%2===0;
@@ -100,14 +109,72 @@ function draftBoard(array $rosters, array $drafts, array $trades, int $mine, int
                     if ($type==='snake' && $reversal && $round >= $reversal) $reverse = !$reverse;
                     $number = $reverse ? $size+1-$slot : (int)$slot;
                 }
-                $picks[] = ['round'=>$round,'slot'=>$number,'from'=>$origin==$mine?'Own':'Via roster '.$origin];
+                $picks[] = ['round'=>$round,'slot'=>$number,'origin'=>$origin,'own'=>$origin==$mine,'from'=>$origin==$mine?'Own':'Via roster '.$origin];
             }
         }
         usort($picks,fn($a,$b)=>[$a['round'],$a['slot']] <=> [$b['round'],$b['slot']]);
         $label = match ((int)($settings['player_type']??0)) {1=>'Rookie',2=>'Veteran',default=>'Main'};
-        $boards[] = ['title'=>"$year $label · $type",'picks'=>$picks];
+        $boards[] = ['title'=>"$year $label · $type",'year'=>$year,'rounds'=>$rounds,'picks'=>$picks];
     }
     return $boards;
+}
+
+// A season without a published order can have known trades but no confirmed slots.
+function upcomingDraft(array $league,array $rosters,array $trades,int $mine,int $year,callable $get): array
+{
+    $id=$league['league_id'];
+    $dynasty=($league['settings']['type']??0)==2;
+    $boards=[];
+    $note='';
+    try {
+        $drafts=$get("league/$id/drafts");
+        $forYear=static fn($year)=>array_filter($drafts,fn($d)=>(int)$d['season']===$year);
+        $open=static fn($d)=>!in_array($d['status'],['complete','cancelled','canceled'],true);
+        $published=$forYear($year);
+        if ($published && !array_filter($published,$open)) {
+            $year++;
+            $published=$forYear($year);
+        }
+        foreach (array_filter($published,$open) as $draft) {
+            if (!in_array($draft['type'],['linear','snake'],true)) {
+                $note='Custom or auction draft. Check available selections in Sleeper.';
+                continue;
+            }
+            $ownership=$trades;
+            if (!empty($draft['draft_id'])) {
+                $path='draft/'.$draft['draft_id'];
+                // Draft-specific changes take precedence, including multiple drafts in one season.
+                $specific=$get("$path/traded_picks");
+                foreach ($specific as $i=>$change) $specific[$i]['season']??=$year;
+                $ownership=count($published)>1 ? $specific : array_merge($trades,$specific);
+                if (!in_array($draft['status'],['pre_draft','pending'],true)) {
+                    $draft['selections']=$get("$path/picks");
+                }
+            }
+            $boards=array_merge($boards,draftBoard($rosters,[$draft],$ownership,$mine,$year));
+        }
+        $rounds=(int)($league['settings']['draft_rounds']??0);
+        if (!$published && $dynasty && $rounds>0) {
+            $projected=['season'=>$year,'status'=>'pending','type'=>'order pending',
+                'settings'=>['rounds'=>$rounds,'player_type'=>1]];
+            $boards=draftBoard($rosters,[$projected],$trades,$mine,$year);
+            $boards[0]['title'].=' · projected';
+            $boards[0]['projected']=true;
+        }
+        if (!$published && !$boards) $note="No $year draft published yet.";
+    } catch (RuntimeException|JsonException|TypeError $e) {
+        $note='Draft details unavailable. Check Sleeper before trading.';
+    }
+    $changes=[];
+    foreach ($trades as $t) {
+        if ((int)$t['season']<$year || $t['owner_id']==$t['roster_id']) continue;
+        if ($t['owner_id']!=$mine && $t['roster_id']!=$mine) continue;
+        $incoming=$t['owner_id']==$mine;
+        $changes[]=['year'=>(int)$t['season'],'round'=>(int)$t['round'],'incoming'=>$incoming,
+            'roster'=>$incoming?$t['roster_id']:$t['owner_id']];
+    }
+    usort($changes,fn($a,$b)=>[$a['year'],$a['round']]<=>[$b['year'],$b['round']]);
+    return compact('year','boards','note','changes');
 }
 
 function offseason(array $state, int $now): bool
@@ -146,7 +213,6 @@ function updateTeams(?callable $get=null): string
             foreach ($rosters as $r) {
                 if (($r['owner_id']??null)!=$user) continue;
                 $record = $r['settings'];
-                $boards = [];
                 $trades = $get("league/$id/traded_picks");
                 $mine=$r['roster_id'];
                 $moves=[];
@@ -172,20 +238,11 @@ function updateTeams(?callable $get=null): string
                 $dynasty=($league['settings']['type']??0)==2;
                 $byRoster=[];
                 foreach ($rosters as $other) $byRoster[$other['roster_id']]=$other['players']??[];
-                if ($off) {
-                    $drafts = $get("league/$id/drafts");
-                    $boards = draftBoard($rosters,$drafts,$trades,$r['roster_id'],$year);
-                    if (!$boards && !array_filter($drafts,fn($d)=>$d['season']==$year) && $y<$year && ($league['settings']['draft_rounds']??0)>0) {
-                        $projected = ['season'=>$year,'status'=>'pending','type'=>'order pending',
-                            'settings'=>['rounds'=>$league['settings']['draft_rounds'],'player_type'=>1]];
-                        if (($league['settings']['type']??0)==2) {
-                            $boards = draftBoard($rosters,[$projected],$trades,$r['roster_id'],$year);
-                            $boards[0]['title'] .= ' · projected';
-                        }
-                    }
-                }
-                $teams[$id] = compact('mine','format','positions','dynasty','moves') + [
-                    'rules'=>leagueFormat($league),'scoring'=>$league['scoring_settings']??[],
+                $draft=upcomingDraft($league,$rosters,$trades,(int)$mine,$off?$year:$season+1,$get);
+                $boards=$draft['boards'];
+                unset($draft['boards']);
+                $teams[$id] = compact('mine','format','positions','dynasty','moves','draft') + [
+                    'type'=>(int)($league['settings']['type']??0),'rules'=>leagueFormat($league),'scoring'=>$league['scoring_settings']??[],
                     'leagueBoard'=>!$off && (isset($state['week']) || isset($league['status'])) ? leagueBoard($league,$rosters,$state,(int)$mine,$get) : [],
                     'rosters'=>$byRoster,'reserve'=>$r['reserve']??[],'taxi'=>$r['taxi']??[],
                     'name'=>$league['name'],'season'=>$y,'record'=>implode('–',[

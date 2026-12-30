@@ -25,7 +25,7 @@ If the destination already contains a static site or separately installed tools,
 
 The app is served at [lukesplace.net/dashboard/](https://lukesplace.net/dashboard/). Sign in and check Admin, Predictions and Trade calculator. All three require the dashboard login. Predictions uses the same configured Sleeper username or numeric ID and session. Only admins can submit picks. The standalone Predictions login still uses authorised_users.json.
 
-After sign-in, Overview lists all synced leagues with a combined record and links to team dashboards. Division and overall leads include ties. Playoff status follows published matchups and brackets. The first Teams and picks refresh after upgrading fills the new columns. The hourly teams job keeps them current.
+After sign-in, Overview lists all synced leagues with a combined record and links to team dashboards. Division and overall leads include ties. Playoff status follows published matchups and brackets. The first Teams and picks refresh after upgrading fills the new columns. The hourly teams job keeps them current. The overview totals remaining firsts and seconds by draft year, including projected boards and excluding unknown ownership. Select a league’s early picks to open its draft plan. The needs summary counts each positional priority across the first two round recommendations, excluding best-value suggestions.
 
 ## After each update
 
@@ -120,6 +120,8 @@ cd /var/www/vhosts/lukesplace.net/dashboard
 export DASHBOARD_FPM_USER=lukesplace.net_yfmsvqyc02g
 /opt/plesk/php/8.4/bin/php scripts/deploy.php --set-openai-key --enable-chat
 ```
+
+If Admin already shows the OpenAI key as configured, redeploy with just `--enable-chat`. This persists separately from scheduled analysis. Check Admin → Roster chat and open Teams → Roster chat to ask a question. The overview has no selected roster. All signed-in users can use enabled chat and incur API charges.
 
 Paste the key only at the hidden prompt. It is saved outside the checkout and web root in private/dynasty-dashboard/openai.key and persists across redeployments. Repeat `--set-openai-key` to rotate it. The format check makes no network request. Omit `--enable-chat` to leave the existing chat setting unchanged. Set `chat` to false in config.json to disable chat. Both signed-in roles can use enabled chat and API charges apply.
 
@@ -233,4 +235,6 @@ Full refresh updates players at most daily, teams, news and optional analysis. W
 
 [Under Sleeper's data model](https://docs.sleeper.com/), a pick's original roster and current owner can differ. Pick history records changes observed at sync time across seasons, including future picks. It cannot reconstruct intervening transactions. Records remain visible through the postseason. The next teams sync switches to draft mode when Sleeper reports off, offseason or pre. If Sleeper lags, set super_bowl_final to an object keyed by NFL season year with the confirmed final whistle time in ISO 8601 format. It applies during the postseason. Regular season restores the record view.
 
-Slots use assigned draft order, linear or snake rounds and traded ownership. Pending orders stay TBD. Before renewal a dynasty league's configured draft rounds can supply a projected rookie board. Custom rules, multiple same-season drafts, live selections and compensatory picks may require commissioner verification. The board describes ownership, not remaining live picks. Prospect matching is deferred.
+Team pages show next draft capital year-round, including original and acquired picks, outgoing trades and observed changes. The Teams job reads published draft orders and filters completed selections in live drafts. Without a published draft, dynasty projections assume the configured round count continues. Redraft and keeper leagues await a published board. Early-round advice is a local estimate using position requirements, flex slots, scoring and depth outside IR and taxi. Where enough rosters have current prices, it compares the strongest players at each position by trade value. Redraft advice assumes a reset. The optional AI draft review uses the existing paid roster chat.
+
+Slots use assigned draft order, linear or snake rounds and traded ownership. Pending orders stay TBD. Before renewal a dynasty league's configured draft rounds can supply a projected rookie board. Custom rules, multiple same-season drafts, live selections and compensatory picks may require commissioner verification. Prospect matching is deferred.

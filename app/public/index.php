@@ -15,6 +15,7 @@ header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 // Cover every HTML response, including the optional generated report and admin logs.
 ob_start('redactKey');
+require_once dirname(__DIR__).'/navigation.php';
 require dirname(__DIR__).'/session.php';
 dashboardSession();
 function h(mixed $v): string { return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'); }
@@ -106,13 +107,20 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <title><?=isset($_GET['overview'])?'League overview':'Team dashboard'?> · Dynasty HQ</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
 <link rel="stylesheet" href="<?=defined('DASHBOARD_MOUNT')?'predictions/assets/predictions.css':'?theme'?>">
-<link rel="stylesheet" href="style.css?v=4">
-<body><header class="site-header"><div class="header-inner"><a class="header-brand" href="./"><span class="brand-title">Dynasty <span>HQ</span></span><span class="brand-sub">Team dashboard</span></a><nav class="header-meta">
-<?php if ($role): ?><a href="?overview" <?=isset($_GET['overview'])?'aria-current="page"':''?>>Overview</a><a href="./">Teams</a>
-<?php if (defined('DASHBOARD_MOUNT')): ?><a href="trade_calculator.php<?=isset($_GET['team']) && is_string($_GET['team']) && ctype_digit($_GET['team'])?'?team='.$_GET['team']:''?>">Trade calculator</a><a href="predictions/">Predictions</a><?php endif ?>
-<?php if (is_file($report)): ?><a href="?report">Analysis</a><?php endif ?>
-<?php if ($role==='admin'): ?><a href="?admin">Admin</a><?php endif ?>
-<form method="post"><?=token()?><button class="quiet" name="logout">Sign out</button></form><?php endif ?></nav></div></header>
+<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="navigation.css?v=1">
+<body>
+<?php
+$active=isset($_GET['admin']) && $role==='admin'?'Admin':(isset($_GET['overview'])?'Overview':'Teams');
+if ($role && $active==='Teams') {
+    $data=snapshot('teams');
+    $teams=$data['teams']??[];
+    $id=is_string($_GET['team']??null)?$_GET['team']:(string)array_key_first($teams);
+    $team=$teams[$id]??null;
+    if ($team) $_SESSION['dashboard_team']=$id;
+}
+dashboardHeader($active);
+?>
 <main class="main">
 <?php if (!$role): ?>
 <form class="login login-panel panel stack-form" method="post"><?=token()?><small>Private access</small><h1>Welcome back</h1>
@@ -126,6 +134,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <h2>Python agents</h2>
 <p>Environment <?=empty($cfg['analysis'])?'not configured':'configured'?> · Scheduled runs <?=empty($cfg['agent_schedule'])?'off':'every four hours'?> · OpenAI key <?=chatKey()!==''?'configured':'missing'?></p>
 <?php $weekly=snapshot('weekly'); ?>
+<h2>Roster chat</h2>
+<p><?=$chat?'Enabled · Open a team and select Roster chat.':(empty($cfg['chat'])?'Disabled · Deploy with --enable-chat.':'Unavailable · OpenAI key missing.')?></p>
 <h2>Weekly predictions</h2>
 <p><?=empty($weekly)?'Waiting for first sync':h($weekly['season'].' · '.$weekly['phase'].' · Week '.$weekly['week'].' · '.($weekly['lock_at']??$weekly['note']??'No active window').' · '.$weekly['pending'].' pending')?> · <?=count(predictionNews())?> players with eligible reports</p>
 <h2>News sources</h2>
@@ -144,12 +154,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <div class="row"><span><?=gmdate('M j H:i',$job['created'])?></span><strong><?=h($job['task'])?></strong>
 <b><?=h($job['state'])?></b><?=h($job['detail'])?></div>
 <?php endforeach ?>
-<?php elseif (isset($_GET['overview'])): require dirname(__DIR__).'/overview.php'; ?>
+<?php elseif ($active==='Overview'): require dirname(__DIR__).'/overview.php'; ?>
 <?php else:
-$data=snapshot('teams');
-$teams=$data['teams']??[];
-$id=(string)($_GET['team']??array_key_first($teams));
-$team=$teams[$id]??null;
 $news=['items'=>newsForUse('Display')];
 $times=query('SELECT kind,updated FROM snapshots')->fetchAll(PDO::FETCH_KEY_PAIR);
 ?>
@@ -161,16 +167,8 @@ $selected=(string)($_GET['player']??'');
 $depth=[];
 $ideas=shortlist($team,$directory);
 $history=snapshot('pick_history')[$id]['events']??[];
-$players=[];
-foreach ($team['players'] as $pid) {
-    $p=query('SELECT * FROM players WHERE id=?',[$pid])->fetch() ?: ['name'=>"Player $pid",'team'=>'','pos'=>'','status'=>''];
-    $p['id']=(string)$pid;
-    $depth[$p['pos']][]=$p['name'];
-    $p['starter']=in_array($pid,$team['starters']);
-    $p['value']=$team['dynasty'] ? ($directory[$pid]['values'][$team['format']]??null) : null;
-    $p['role']=in_array($pid,$team['reserve'])?'IR':(in_array($pid,$team['taxi'])?'Taxi':($p['starter']?'Starter':'Bench'));
-    $players[]=$p;
-}
+$players=rosterPlayers($team,$directory);
+foreach ($players as $p) $depth[$p['pos']][]=$p['name'];
 usort($players,fn($a,$b)=>[$b['starter'],$a['pos'],$a['name']] <=> [$a['starter'],$b['pos'],$b['name']]);
 $names=array_column($players,'name');
 $stories=$other=$mentions=[];
@@ -184,11 +182,14 @@ foreach ($news['items']??[] as $item) {
 ?>
 <section class="hero team-heading">
 <div><p class="eyebrow"><?=h($data['year'])?> · <?=$data['off']?'Offseason':'Season'?> · <?=h($team['rules']??($team['dynasty']?'Dynasty':'Redraft'))?> · <?=$team['format']==='sf'?'Superflex':'1QB'?></p>
-<h1><?=h($team['name'])?></h1></div>
+<h1><?=h($team['name'])?></h1>
+<?php if ($chat): ?><a class="pill" href="?team=<?=rawurlencode($id)?>&amp;chat#chat">Roster chat ↗</a><?php endif ?>
+</div>
 <form class="switcher" method="get"><label for="league">Switch league · <?=count($teams)?></label>
 <div><select id="league" name="team"><?php foreach ($teams as $key=>$entry): ?>
 <option value="<?=h($key)?>" <?=$id===(string)$key?'selected':''?>><?=h($entry['name'])?></option>
 <?php endforeach ?></select><button>Go</button></div></form></section>
+<?php if ($chat) require dirname(__DIR__).'/chat_panel.php'; ?>
 <?php if (!$data['off']): ?>
 <section class="statline">
 <div><small>Record · W–L–T</small><strong><?=h($team['record'])?></strong></div>
@@ -214,13 +215,8 @@ foreach ($news['items']??[] as $item) {
 <?php endforeach ?></div><?php endforeach ?>
 </details>
 <?php endif ?>
-<?php else: ?><section class="panel draft"><h2>Draft capital</h2>
-<?php if (!$team['boards']): ?><p>No upcoming draft published for <?=h($data['year'])?>.</p>
-<?php else: foreach ($team['boards'] as $board): ?>
-<small><?=h($board['title'])?></small><div class="actions">
-<?php if (!$board['picks']): ?>No picks held.<?php endif ?>
-<?php foreach ($board['picks'] as $pick): ?><div class="pick"><b><?=h($pick['slot']?sprintf('%d.%02d',$pick['round'],$pick['slot']):'R'.$pick['round'].' · TBD')?></b><?=h($pick['from'])?></div><?php endforeach ?>
-</div><?php endforeach; endif ?></section><?php endif ?>
+<?php endif ?>
+<?php require dirname(__DIR__).'/draft.php'; ?>
 <div class="grid">
 <section class="panel squad"><div class="section-heading"><h2>Roster</h2><span class="count-pill"><?=count($players)?> players</span></div>
 <p class="panel-copy">Select a player for their roster fit<?=$team['dynasty']?', pick value and trade options':''?>.</p>

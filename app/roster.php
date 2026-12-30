@@ -122,3 +122,25 @@ function tradeLink(string $pid,string $format,string $team): string
 {
     return 'trade_calculator.php?'.http_build_query(['player'=>$pid,'format'=>$format,'team'=>$team]);
 }
+
+// One indexed lookup per league, shared by the overview and team page.
+function rosterPlayers(array $team,array $directory): array
+{
+    $ids=$team['players']??[];
+    if (!$ids) return [];
+    $marks=implode(',',array_fill(0,count($ids),'?'));
+    $rows=[];
+    foreach (query("SELECT * FROM players WHERE id IN ($marks)",array_values($ids)) as $row) {
+        $rows[$row['id']]=$row;
+    }
+    $players=[];
+    foreach ($ids as $pid) {
+        $p=$rows[$pid]??['name'=>"Player $pid",'team'=>'','pos'=>'','status'=>''];
+        $p['id']=(string)$pid;
+        $p['starter']=in_array($pid,$team['starters']??[]);
+        $p['value']=!empty($team['dynasty']) ? ($directory[$pid]['values'][$team['format']]??null) : null;
+        $p['role']=in_array($pid,$team['reserve']??[])?'IR':(in_array($pid,$team['taxi']??[])?'Taxi':($p['starter']?'Starter':'Bench'));
+        $players[]=$p;
+    }
+    return $players;
+}

@@ -29,9 +29,9 @@ function trade_calculator_escape(?string $value): string
   <link rel="stylesheet" href="assets/trade-calculator.css">
   <script id="trade-calculator-data" type="application/json"><?php echo $bootstrapJson; ?></script>
   <script src="assets/trade-calculator.js" defer></script>
-</head>
+<?php if (defined('DASHBOARD_MOUNT')): ?><link rel="stylesheet" href="/dashboard/navigation.css?v=1"><?php endif ?></head>
 <body>
-<header class="site-header">
+<?php if (defined('DASHBOARD_MOUNT')): dashboardHeader('Trade calculator',str_contains($back,'?team=')?$back:null); else: ?><header class="site-header">
   <div class="header-inner">
     <div>
       <div class="brand-title">Trade <span>Calculator</span></div>
@@ -39,8 +39,9 @@ function trade_calculator_escape(?string $value): string
     </div>
     <div class="header-meta"><a class="back-link" href="<?=trade_calculator_escape($back)?>">&larr; Back to dashboard</a></div>
   </div>
-</header>
+</header><?php endif ?>
 <main class="main">
+<?php if (defined('DASHBOARD_MOUNT') && $view['fetchedAt']): ?><p class="page-sub">Values as of <?=trade_calculator_escape(substr($view['fetchedAt'],0,10))?></p><?php endif ?>
 <?php if ($view['loadError'] !== null): ?>
   <div class="error-card"><?php echo trade_calculator_escape($view['loadError']); ?></div>
 <?php else: ?>
